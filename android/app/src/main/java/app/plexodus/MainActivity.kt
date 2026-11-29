@@ -357,7 +357,7 @@ class MainActivity : Activity() {
                 .getDisplay(android.view.Display.DEFAULT_DISPLAY)
             @Suppress("DEPRECATION")
             val types = display?.hdrCapabilities?.supportedHdrTypes ?: IntArray(0)
-            return types.mapNotNull {
+            return types.toList().mapNotNull {
                 when (it) {
                     android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> "dv"
                     android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 -> "hdr10"
