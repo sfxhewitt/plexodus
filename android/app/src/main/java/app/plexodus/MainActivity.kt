@@ -348,6 +348,13 @@ class MainActivity : Activity() {
                 null
             }
             if (fire.equals("none", ignoreCase = true)) return ""
+            // With HDR on it lists what goes out, e.g. "DolbyVision_HLG_HDR10_".
+            if (!fire.isNullOrBlank()) {
+                val f = fire.lowercase()
+                return listOfNotNull(
+                    "dv".takeIf { "dolbyvision" in f }, "hdr10".takeIf { "hdr10" in f }, "hlg".takeIf { "hlg" in f },
+                ).joinToString(",")
+            }
             val display = (context.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager)
                 .getDisplay(android.view.Display.DEFAULT_DISPLAY)
             @Suppress("DEPRECATION")
