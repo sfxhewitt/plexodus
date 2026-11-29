@@ -2,15 +2,13 @@ import { expect, test } from "./fixtures";
 import { press, snap, waitForFocus } from "./focus";
 import { TWO_VERSIONS } from "./mock";
 
-// A film with a 4K Dolby Vision copy and a 1080p one. `hdr` is what the app
-// says the TV is being sent ("" = plain SDR).
-const app = (hdr: string) => {
+// A film with a 4K Dolby Vision copy and a 1080p one, inside the TV app.
+const app = () => {
   const w = window as unknown as Record<string, unknown>;
   w.PlexodusNative = {
     isTv: () => true, version: () => "test", platform: () => "android", canEmbed: () => true,
     changeServer() {}, exit() {},
-    features: () => "recap,hdr-info",
-    hdrTypes: () => hdr,
+    features: () => "recap",
     play(json: string) {
       w.__played = JSON.parse(json);
     },
@@ -21,14 +19,14 @@ const played = (page: import("@playwright/test").Page) =>
 
 test.skip(!!process.env.E2E_BASE_URL, "uses the mock library");
 
-test("a TV that isn't showing HDR plays the 1080p copy, and you can choose the 4K one", async ({ page, openTv }, info) => {
-  await page.addInitScript(app, "");
+test("the biggest copy plays until you choose another, and the choice sticks", async ({ page, openTv }, info) => {
+  await page.addInitScript(app);
   await openTv(`/item/${TWO_VERSIONS}`);
   await waitForFocus(page, "play");
   const version = page.locator('[data-fk="version"]');
-  await expect(version).toHaveText("Version: 1080p");
+  await expect(version).toHaveText("Version: 4K Dolby Vision");
   await page.keyboard.press("Enter");
-  expect(await (await played(page)).jsonValue(), "Play uses the 1080p file").toBe(TWO_VERSIONS * 10 + 1);
+  expect(await (await played(page)).jsonValue(), "Play uses the 4K file").toBe(TWO_VERSIONS * 10);
 
   // The Version button lists both; choosing one sticks.
   await page.evaluate(() => delete (window as unknown as Record<string, unknown>).__played);
@@ -38,27 +36,22 @@ test("a TV that isn't showing HDR plays the 1080p copy, and you can choose the 4
   await expect(page.locator(".tv-menu-item")).toHaveText([/4K Dolby Vision.*GB/, /1080p.*GB/]);
   await waitForFocus(page, `menu-v${TWO_VERSIONS * 10}`);
   await snap(page, info, "01 choose a version");
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(version).toHaveText("Version: 4K Dolby Vision");
+  await expect(version).toHaveText("Version: 1080p");
   await waitForFocus(page, "version");
   await snap(page, info, "02 version chosen");
   expect((await press(page, "left")).fk).toBe("play");
   await page.keyboard.press("Enter");
-  expect(await (await played(page)).jsonValue(), "Play uses the 4K file").toBe(TWO_VERSIONS * 10);
+  expect(await (await played(page)).jsonValue(), "Play uses the 1080p file").toBe(TWO_VERSIONS * 10 + 1);
 
   // Still chosen after leaving and coming back.
   await page.reload();
-  await expect(version).toHaveText("Version: 4K Dolby Vision");
+  await expect(version).toHaveText("Version: 1080p");
 });
 
-test("a TV showing HDR plays the 4K copy; a film with one copy has no Version button", async ({ page, openTv }) => {
-  await page.addInitScript(app, "dv,hdr10");
-  await openTv(`/item/${TWO_VERSIONS}`);
-  await waitForFocus(page, "play");
-  await expect(page.locator('[data-fk="version"]')).toHaveText("Version: 4K Dolby Vision");
-  await page.keyboard.press("Enter");
-  expect(await (await played(page)).jsonValue()).toBe(TWO_VERSIONS * 10);
-
+test("a film with one copy has no Version button", async ({ page, openTv }) => {
+  await page.addInitScript(app);
   await openTv(`/item/${TWO_VERSIONS + 1}`);
   await waitForFocus(page, "play");
   await expect(page.locator('[data-fk="version"]')).toHaveCount(0);

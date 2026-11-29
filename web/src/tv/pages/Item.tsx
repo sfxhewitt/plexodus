@@ -142,7 +142,7 @@ export default function Item() {
     const all = d.versions || [];
     openMenu({
       title: "Choose a version",
-      sub: choice?.why === "sdr" ? "This TV isn't showing HDR, so the copy without HDR plays unless you choose another." : undefined,
+      sub: "Plays this version on this TV from now on.",
       from,
       actions: all.map((v) => ({
         key: `v${v.fileId}`,

@@ -53,11 +53,6 @@ interface Bridge {
   calibrateAudio?(): void;
   /** Apps with "avsync-phone": the player shows a QR code, a phone films the TV and the fix applies itself. */
   calibrateWithPhone?(): void;
-  /**
-   * Apps with "hdr-info": the HDR formats the TV is being sent, comma-separated
-   * ("dv,hdr10,hlg"), empty when the picture going out is plain SDR.
-   */
-  hdrTypes?(): string;
   /** Apps with "update": checks GitHub and shows the app's own update dialogs. */
   checkForUpdates?(): void;
 }

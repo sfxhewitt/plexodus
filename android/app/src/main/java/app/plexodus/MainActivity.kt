@@ -271,16 +271,7 @@ class MainActivity : Activity() {
 
         /** Player features the web UI can rely on (older apps lack this). */
         @JavascriptInterface
-        fun features(): String = if (BuildConfig.SELF_UPDATE) "recap,avsync,avsync-phone,engine,framerate-option,hdr-info,update" else "recap,avsync,avsync-phone,engine,framerate-option,hdr-info"
-
-        /**
-         * The HDR formats the TV is being sent ("dv,hdr10,hlg"), empty when the
-         * picture going out is plain SDR. The page then plays a title's non-HDR
-         * copy when it has one: the box would otherwise convert HDR itself,
-         * and the colours suffer.
-         */
-        @JavascriptInterface
-        fun hdrTypes(): String = hdrTypes(this@MainActivity)
+        fun features(): String = if (BuildConfig.SELF_UPDATE) "recap,avsync,avsync-phone,engine,framerate-option,update" else "recap,avsync,avsync-phone,engine,framerate-option"
 
         /** The TV player's engine on this device: "exo" (as Plex) or "vlc". */
         @JavascriptInterface
@@ -342,7 +333,11 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        /** See [Bridge.hdrTypes]. */
+        /**
+         * The HDR formats the TV is being sent ("dv,hdr10,hlg"), empty when the
+         * picture going out is plain SDR. The player keeps off Dolby Vision
+         * when the TV isn't being sent it (see ExoEngine).
+         */
         fun hdrTypes(context: android.content.Context): String {
             // Fire TV says outright when the output is SDR (the TV, its HDMI
             // input or the box's own setting): sys.display-hdr is "none".
