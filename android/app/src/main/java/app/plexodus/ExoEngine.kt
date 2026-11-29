@@ -26,11 +26,18 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -65,6 +72,10 @@ class ExoEngine(
     override val delayNeedsResync = false
     override var listener: Engine.Listener? = null
 
+    /** The TV is being sent Dolby Vision (see MainActivity.hdrTypes). */
+    private val dolbyVisionOut = MainActivity.hdrTypes(context).split(',').contains("dv")
+    @Volatile private var videoDecoder = ""
+
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var delayUs = 0L
     private var subsDelayUs = 0L
@@ -94,6 +105,38 @@ class ExoEngine(
             @Suppress("DEPRECATION")
             if (decodeSurround) b.setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
             return DelayedSink(b.build())
+        }
+
+        // Dolby Vision only when the TV is being sent it. With HDR switched off on
+        // the box (Fire TV: Dynamic Range off) Android still lists the TV as a
+        // Dolby Vision one, so ExoPlayer would pick the Dolby Vision decoder and
+        // the box's own conversion to SDR looks wrong. Plex plays the ordinary
+        // HEVC picture underneath instead; so do we.
+        override fun buildVideoRenderers(
+            context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
+            eventHandler: Handler, eventListener: VideoRendererEventListener, allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>,
+        ) {
+            super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+            val at = out.indexOfFirst { it is MediaCodecVideoRenderer }
+            if (at < 0 || dolbyVisionOut) return
+            val builder = MediaCodecVideoRenderer.Builder(context)
+                .setCodecAdapterFactory(getCodecAdapterFactory())
+                .setMediaCodecSelector(mediaCodecSelector)
+                .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                .setEnableDecoderFallback(enableDecoderFallback)
+                .setEventHandler(eventHandler)
+                .setEventListener(eventListener)
+                .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
+            out[at] = object : MediaCodecVideoRenderer(builder) {
+                override fun getDecoderInfos(mediaCodecSelector: MediaCodecSelector, format: Format, requiresSecureDecoder: Boolean): List<MediaCodecInfo> {
+                    val base = baseLayerMime(format)
+                    if (base != null) {
+                        val plain = mediaCodecSelector.getDecoderInfos(base, requiresSecureDecoder, false)
+                        if (plain.isNotEmpty()) return MediaCodecUtil.getDecoderInfosSortedByFormatSupport(plain, format)
+                    }
+                    return super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
+                }
+            }
         }
     }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
@@ -177,6 +220,11 @@ class ExoEngine(
             override fun onPlayerError(error: PlaybackException) {
                 android.util.Log.w("Plexodus", "ExoPlayer error ${error.errorCodeName}", error)
                 listener?.onError(error.errorCodeName)
+            }
+        })
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                videoDecoder = decoderName
             }
         })
         main.post(tick)
@@ -405,7 +453,13 @@ class ExoEngine(
             MimeTypes.VIDEO_VP9 -> "VP9"
             else -> f.sampleMimeType?.substringAfter('/')?.uppercase(Locale.US) ?: "?"
         }
-        return Engine.VideoInfo(codec, f.width, f.height, if (f.frameRate > 0) f.frameRate else 0f)
+        // For the stats overlay: the Dolby Vision profile, and which decoder is at work.
+        val detail = listOfNotNull(
+            codec,
+            f.codecs?.takeIf { f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION },
+            videoDecoder.takeIf { it.isNotEmpty() }?.let { "via $it" },
+        ).joinToString(" ")
+        return Engine.VideoInfo(detail, f.width, f.height, if (f.frameRate > 0) f.frameRate else 0f)
     }
 
     override fun stats(): Engine.Stats? {
@@ -438,6 +492,22 @@ class ExoEngine(
     override fun subtitleView(): View? = subs
 
     companion object {
+        /**
+         * The ordinary codec under a Dolby Vision picture, when any TV can show that
+         * layer as it is: profiles 4, 7 and 8 (HEVC), 9 (H.264) and 10 (AV1). Profile 5
+         * has no such layer and needs the Dolby Vision decoder whatever the TV.
+         */
+        fun baseLayerMime(format: Format): String? {
+            if (format.sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION) return null
+            val parts = format.codecs?.trim()?.split('.') ?: return null
+            return when (parts.getOrNull(1)?.toIntOrNull()) {
+                4, 7, 8 -> MimeTypes.VIDEO_H265
+                9 -> MimeTypes.VIDEO_H264
+                10 -> MimeTypes.VIDEO_AV1
+                else -> null
+            }
+        }
+
         /** Whether the device decodes surround itself rather than passing it through (see PlayerActivity). */
         fun decodeSurroundOn(sdk: Int = Build.VERSION.SDK_INT) = sdk < Build.VERSION_CODES.R
     }

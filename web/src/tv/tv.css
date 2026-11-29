@@ -509,6 +509,7 @@ html.tv [data-hscroll]::-webkit-scrollbar, html.tv [data-vscroll]::-webkit-scrol
 .tv-menu-sub { margin-top: 0.4rem; font-size: 1.2rem; }
 .tv-menu-item { height: 4.2rem; font-size: 1.45rem; }
 .tv-menu-item svg { flex: none; margin-right: 1.1rem; }
+.tv-menu-noicon { flex: none; width: 22px; margin-right: 1.1rem; }
 .tv-menu-item > span:first-of-type { flex: 1; }
 
 .tv-upnext { position: fixed; right: 4rem; bottom: 4rem; z-index: 15; animation: tv-fade 0.4s var(--tv-ease); }

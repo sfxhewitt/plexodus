@@ -1717,7 +1717,10 @@ class PlayerActivity : Activity() {
         @Suppress("DEPRECATION")
         val mode = windowManager.defaultDisplay.mode
         sb.append("DISPLAY  ").append(mode.physicalWidth).append('x').append(mode.physicalHeight)
-            .append(String.format(Locale.US, " @ %.3f Hz", mode.refreshRate)).append('\n')
+            .append(String.format(Locale.US, " @ %.3f Hz", mode.refreshRate))
+            // What the TV is being sent: an HDR film on an SDR output is converted by the box.
+            .append(MainActivity.hdrTypes(this).let { if (it.isEmpty()) " · SDR (no HDR to this TV)" else " · HDR: " + it.uppercase(Locale.US).replace(",", ", ") })
+            .append('\n')
         sb.append("SYNC     sound held ").append(displayLagMs()).append(" ms for the picture, device ")
             .append(deviceDelayMs).append(" ms, film ").append(fileDelayMs).append(" ms\n")
         val audioName = player.audioTracks.firstOrNull { it.id == player.audioTrack }?.name

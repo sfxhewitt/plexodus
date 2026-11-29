@@ -32,6 +32,8 @@ const SHOW_LOGLINES = [
 ];
 
 export const MOVIES_LIB = 1;
+/** The film that has two copies (see detail()). */
+export const TWO_VERSIONS = 120;
 export const SHOWS_LIB = 2;
 
 const movies: Card[] = [];
@@ -197,7 +199,15 @@ function detail(c: Card): Detail {
   const base: Detail = { ...c, genres: GENRES.slice(c.id % 3, (c.id % 3) + 3), metaState: "ok", files: [], children: [], tagline: "Every map ends somewhere." };
   if (c.kind === "movie") {
     const inCol = COLLECTION.items().some((f) => f.id === c.id);
-    return { ...base, files: [file(c)], ...(inCol ? { collection: COLLECTION.card(), collectionItems: COLLECTION.items() } : {}) };
+    // One film comes in two copies: 4K Dolby Vision, and 1080p in another library.
+    const two = c.id === TWO_VERSIONS;
+    const f = file(c);
+    const versions = two ? [
+      { itemId: c.id, fileId: f.id, library: "Movies", res: "4K", hdr: "dv", videoCodec: "hevc", size: 58e9 },
+      { itemId: c.id, fileId: f.id + 1, library: "Movies", res: "1080p", hdr: "sdr", videoCodec: "h264", size: 9e9 },
+    ] : undefined;
+    const files = two ? [{ ...f, hdr: "dv", size: 58e9 }, { ...f, id: f.id + 1, width: 1920, height: 1080, videoCodec: "h264", size: 9e9 }] : [f];
+    return { ...base, files, versions, ...(inCol ? { collection: COLLECTION.card(), collectionItems: COLLECTION.items() } : {}) };
   }
   if (c.kind === "show") {
     const ss = seasons.get(c.id)!;

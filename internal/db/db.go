@@ -132,6 +132,8 @@ func migrate(w *sql.DB) error {
 		{"sessions", "profile_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"},
 		// Content rating ("PG-13") and the minimum age it maps to, for kids profiles.
 		{"items", "content_rating", "TEXT"},
+		// The picture's dynamic range as ffprobe saw it: dv | hdr10 | hlg | sdr; NULL = not looked at.
+		{"media_files", "hdr", "TEXT"},
 		{"items", "age", "INTEGER"},
 		{"markers", "source", "TEXT NOT NULL DEFAULT 'plex'"}, // plex | chapter | audio
 		// Sign in with Plex: the plex.tv account linked to a Plexodus account.

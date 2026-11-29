@@ -333,6 +333,43 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /**
+         * The HDR formats the TV is being sent ("dv,hdr10,hlg"), empty when the
+         * picture going out is plain SDR. The player keeps off Dolby Vision
+         * when the TV isn't being sent it (see ExoEngine).
+         */
+        fun hdrTypes(context: android.content.Context): String {
+            // Fire TV says outright when the output is SDR (the TV, its HDMI
+            // input or the box's own setting): sys.display-hdr is "none".
+            val fire = try {
+                Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+                    .invoke(null, "sys.display-hdr") as? String
+            } catch (_: Throwable) {
+                null
+            }
+            if (fire.equals("none", ignoreCase = true)) return ""
+            // With HDR on it lists what goes out, e.g. "DolbyVision_HLG_HDR10_".
+            if (!fire.isNullOrBlank()) {
+                val f = fire.lowercase()
+                return listOfNotNull(
+                    "dv".takeIf { "dolbyvision" in f }, "hdr10".takeIf { "hdr10" in f }, "hlg".takeIf { "hlg" in f },
+                ).joinToString(",")
+            }
+            val display = (context.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager)
+                .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            @Suppress("DEPRECATION")
+            val types = display?.hdrCapabilities?.supportedHdrTypes ?: IntArray(0)
+            return types.toList().mapNotNull {
+                when (it) {
+                    android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> "dv"
+                    android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 -> "hdr10"
+                    android.view.Display.HdrCapabilities.HDR_TYPE_HLG -> "hlg"
+                    android.view.Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> "hdr10+"
+                    else -> null
+                }
+            }.joinToString(",")
+        }
+
         const val EXTRA_START_PATH = "startPath"
         private const val REQ_PLAY = 1
         private const val REQ_CALIBRATE = 2

@@ -62,6 +62,20 @@ export interface MediaFile {
   streams?: Stream[];
   probed: boolean;
   probeError?: string;
+  /** dv, hdr10+, hdr10, hlg, sdr; missing when not known. */
+  hdr?: string;
+}
+
+/** One copy of a film or episode, here or in another library (see versions.ts). */
+export interface Version {
+  itemId: number;
+  fileId: number;
+  library: string;
+  /** "4K", "1080p", "720p", "SD"; missing when not known. */
+  res?: string;
+  hdr?: string;
+  videoCodec?: string;
+  size: number;
 }
 
 export interface Detail extends Card {
@@ -80,6 +94,8 @@ export interface Detail extends Card {
   siblings?: Card[];
   collection?: Collection;
   collectionItems?: Card[];
+  /** Every copy, when there is more than one. */
+  versions?: Version[];
 }
 
 /** A collection: a TMDB franchise ("The Matrix Collection") or any Plex collection, of films or shows. */

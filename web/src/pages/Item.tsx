@@ -9,6 +9,7 @@ import { initials } from "../people";
 import { countLabel, episodeStatus, fmtAirDate, Guide, GuideEpisode, mergeEpisodes, mergeSeasons, seasonCard, seasonSub } from "../guide";
 import { hasRT, RTScores } from "../rt";
 import { forgetFinished, useFinishedTick, withFinished } from "../homeHidden";
+import { chooseVersion, rememberVersion, versionDetail, versionLabel } from "../versions";
 
 function MatchModal({ item, onClose, onDone }: { item: Detail; onClose: () => void; onDone: () => void }) {
   const [q, setQ] = useState(item.title);
@@ -53,6 +54,28 @@ function MatchModal({ item, onClose, onDone }: { item: Detail; onClose: () => vo
           ))}
           {data && data.length === 0 && <div className="muted">No results.</div>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** More than one copy (4K and 1080p, say): choose which one Play uses on this device. */
+function Versions({ d }: { d: Detail }) {
+  const [, tick] = useState(0);
+  const all = d.versions || [];
+  const choice = chooseVersion(d);
+  if (!choice) return null;
+  return (
+    <div className="versions">
+      <div className="muted small">Version to play</div>
+      <div className="seg versions-seg" role="radiogroup" aria-label="Version to play">
+        {all.map((v) => (
+          <button key={v.fileId} role="radio" aria-checked={v.fileId === choice.version.fileId}
+            className={v.fileId === choice.version.fileId ? "on" : ""} title={versionDetail(v, all)}
+            onClick={() => (rememberVersion(d.id, v.fileId), tick((n) => n + 1))}>
+            {versionLabel(v)}{all.filter((x) => versionLabel(x) === versionLabel(v)).length > 1 ? ` · ${versionDetail(v, all)}` : ""}
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -326,6 +349,7 @@ export default function Item() {
           {d.metaState === "unmatched" && user?.isAdmin && (
             <div className="hint"><Search size={14} /> No metadata match found. Use Fix match to pick the right title.</div>
           )}
+          {(d.kind === "movie" || d.kind === "episode") && <Versions d={d} />}
           <FileInfo d={d} />
         </div>
       </div>

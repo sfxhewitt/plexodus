@@ -751,6 +751,8 @@ type MediaFile struct {
 	Streams    json.RawMessage `json:"streams,omitempty"`
 	Probed     bool            `json:"probed"`
 	ProbeError string          `json:"probeError,omitempty"`
+	// Dynamic range: dv, hdr10+, hdr10, hlg, sdr, or empty when not known.
+	HDR string `json:"hdr,omitempty"`
 }
 
 type Detail struct {
@@ -772,6 +774,9 @@ type Detail struct {
 	// The film's collection ("The Matrix Collection") and its other films.
 	Collection      *CollectionCard `json:"collection,omitempty"`
 	CollectionItems []Card          `json:"collectionItems,omitempty"`
+	// Every copy of a film or episode, here and in other libraries, when
+	// there is more than one (see versions.go).
+	Versions []Version `json:"versions,omitempty"`
 }
 
 func (s *Server) handleItem(w http.ResponseWriter, r *http.Request) {
@@ -795,23 +800,28 @@ func (s *Server) handleItem(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := s.db.R.QueryContext(r.Context(), `SELECT id, path, size, COALESCE(container, ''), COALESCE(video_codec, ''),
 		COALESCE(audio_codec, ''), COALESCE(width, 0), COALESCE(height, 0), COALESCE(duration, 0), COALESCE(bitrate, 0),
-		COALESCE(streams, 'null'), probed_at IS NOT NULL, COALESCE(probe_error, '') FROM media_files WHERE item_id = ? ORDER BY size DESC`, id)
+		COALESCE(streams, 'null'), probed_at IS NOT NULL, COALESCE(probe_error, ''), COALESCE(hdr, '') FROM media_files WHERE item_id = ? ORDER BY size DESC`, id)
 	if err == nil {
 		for rows.Next() {
 			var f MediaFile
 			var streams string
 			rows.Scan(&f.ID, &f.Path, &f.Size, &f.Container, &f.VideoCodec, &f.AudioCodec, &f.Width, &f.Height, &f.Duration,
-				&f.Bitrate, &streams, &f.Probed, &f.ProbeError)
+				&f.Bitrate, &streams, &f.Probed, &f.ProbeError, &f.HDR)
 			if streams != "null" {
 				f.Streams = json.RawMessage(streams)
 			}
 			f.Name = filepath.Base(f.Path)
+			f.HDR = hdrOf(f.HDR, f.Name)
 			if !currentUser(r).IsAdmin {
 				f.Path = ""
 			}
 			d.Files = append(d.Files, f)
 		}
 		rows.Close()
+	}
+
+	if d.Kind == "movie" || d.Kind == "episode" {
+		d.Versions = s.versions(r, id, d.Kind)
 	}
 
 	switch d.Kind {

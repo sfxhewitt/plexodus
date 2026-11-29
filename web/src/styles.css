@@ -249,6 +249,9 @@ a.row-title:hover svg { opacity: 1; transform: none; }
 .overview { font-size: 16px; color: #cfd2df; max-width: 720px; margin: 12px 0 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 26px 0 8px; }
 .hint { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; margin-top: 10px; }
+.versions { margin-top: 22px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.versions-seg { flex-wrap: wrap; border-radius: 18px; max-width: 100%; }
+.versions-seg button.on { background: var(--accent); color: #0b0c12; font-weight: 600; }
 .files { margin-top: 26px; display: flex; flex-direction: column; gap: 14px; }
 .file .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .streams { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; margin-top: 8px; }
