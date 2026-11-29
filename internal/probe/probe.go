@@ -38,6 +38,8 @@ type Result struct {
 	Duration   float64
 	Bitrate    int64
 	Streams    []Stream
+	// HDR is the picture's dynamic range: dv, hdr10, hlg or sdr.
+	HDR string
 }
 
 type ffprobeOut struct {
@@ -55,6 +57,11 @@ type ffprobeOut struct {
 		Channels    int               `json:"channels"`
 		Tags        map[string]string `json:"tags"`
 		Disposition map[string]int    `json:"disposition"`
+		// Dynamic range: the transfer curve, and Dolby Vision's own record.
+		ColorTransfer string `json:"color_transfer"`
+		SideData      []struct {
+			Type string `json:"side_data_type"`
+		} `json:"side_data_list"`
 	} `json:"streams"`
 }
 
@@ -88,6 +95,12 @@ func Run(ctx context.Context, ffprobe, path string) (*Result, error) {
 			}
 			if r.VideoCodec == "" {
 				r.VideoCodec, r.Width, r.Height = s.CodecName, s.Width, s.Height
+				r.HDR = dynamicRange(s.ColorTransfer, s.CodecName)
+				for _, sd := range s.SideData {
+					if strings.Contains(sd.Type, "DOVI") {
+						r.HDR = "dv"
+					}
+				}
 			}
 		case "audio":
 			if r.AudioCodec == "" || (s.Disposition["default"] == 1 && !defaultAudio) {
@@ -107,6 +120,20 @@ func Run(ctx context.Context, ffprobe, path string) (*Result, error) {
 	return r, nil
 }
 
+// dynamicRange names a video stream's range from its transfer curve. Older
+// ffprobe builds don't report Dolby Vision, so a Dolby Vision file with no
+// HDR10 layer under it can come out as "sdr" here; the file's name is checked
+// as well where it matters.
+func dynamicRange(transfer, codec string) string {
+	switch transfer {
+	case "smpte2084":
+		return "hdr10"
+	case "arib-std-b67":
+		return "hlg"
+	}
+	return "sdr"
+}
+
 // Save stores a probe result (or error) for a media file.
 func Save(ctx context.Context, d *db.DB, fileID int64, r *Result, perr error) error {
 	if perr != nil {
@@ -116,8 +143,8 @@ func Save(ctx context.Context, d *db.DB, fileID int64, r *Result, perr error) er
 	}
 	streams, _ := json.Marshal(r.Streams)
 	_, err := d.W.ExecContext(ctx, `UPDATE media_files SET container = ?, video_codec = ?, audio_codec = ?,
-		width = ?, height = ?, duration = ?, bitrate = ?, streams = ?, probed_at = ?, probe_error = NULL WHERE id = ?`,
-		r.Container, r.VideoCodec, r.AudioCodec, r.Width, r.Height, r.Duration, r.Bitrate, string(streams), db.Now(), fileID)
+		width = ?, height = ?, duration = ?, bitrate = ?, streams = ?, hdr = ?, probed_at = ?, probe_error = NULL WHERE id = ?`,
+		r.Container, r.VideoCodec, r.AudioCodec, r.Width, r.Height, r.Duration, r.Bitrate, string(streams), r.HDR, db.Now(), fileID)
 	return err
 }
 

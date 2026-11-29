@@ -271,7 +271,16 @@ class MainActivity : Activity() {
 
         /** Player features the web UI can rely on (older apps lack this). */
         @JavascriptInterface
-        fun features(): String = if (BuildConfig.SELF_UPDATE) "recap,avsync,avsync-phone,engine,framerate-option,update" else "recap,avsync,avsync-phone,engine,framerate-option"
+        fun features(): String = if (BuildConfig.SELF_UPDATE) "recap,avsync,avsync-phone,engine,framerate-option,hdr-info,update" else "recap,avsync,avsync-phone,engine,framerate-option,hdr-info"
+
+        /**
+         * The HDR formats the TV is being sent ("dv,hdr10,hlg"), empty when the
+         * picture going out is plain SDR. The page then plays a title's non-HDR
+         * copy when it has one: the box would otherwise convert HDR itself,
+         * and the colours suffer.
+         */
+        @JavascriptInterface
+        fun hdrTypes(): String = hdrTypes(this@MainActivity)
 
         /** The TV player's engine on this device: "exo" (as Plex) or "vlc". */
         @JavascriptInterface
@@ -333,6 +342,32 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** See [Bridge.hdrTypes]. */
+        fun hdrTypes(context: android.content.Context): String {
+            // Fire TV says outright when the output is SDR (the TV, its HDMI
+            // input or the box's own setting): sys.display-hdr is "none".
+            val fire = try {
+                Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+                    .invoke(null, "sys.display-hdr") as? String
+            } catch (_: Throwable) {
+                null
+            }
+            if (fire.equals("none", ignoreCase = true)) return ""
+            val display = (context.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager)
+                .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            @Suppress("DEPRECATION")
+            val types = display?.hdrCapabilities?.supportedHdrTypes ?: IntArray(0)
+            return types.mapNotNull {
+                when (it) {
+                    android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> "dv"
+                    android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 -> "hdr10"
+                    android.view.Display.HdrCapabilities.HDR_TYPE_HLG -> "hlg"
+                    android.view.Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> "hdr10+"
+                    else -> null
+                }
+            }.joinToString(",")
+        }
+
         const val EXTRA_START_PATH = "startPath"
         private const val REQ_PLAY = 1
         private const val REQ_CALIBRATE = 2

@@ -14,9 +14,13 @@ import { initials } from "../../people";
 import { countLabel, episodeCard, episodeStatus, fmtAirDate, Guide, GuideEpisode, mergeEpisodes, mergeSeasons, seasonCard, seasonSub } from "../../guide";
 import { hasRT, RTScores } from "../../rt";
 import { forgetFinished, useFinishedTick, withFinished } from "../../homeHidden";
+import { useMenu } from "../menu";
+import { chooseVersion, rememberVersion, versionDetail, versionLabel } from "../../versions";
 
 function MediaChips({ d }: { d: Detail }) {
-  const f = d.files[0];
+  // The copy Play will use, when it is one of this title's own files.
+  const chosen = chooseVersion(d)?.version.fileId;
+  const f = d.files.find((x) => x.id === chosen) || d.files[0];
   if (!f) return null;
   const audio = f.streams?.filter((s) => s.type === "audio") || [];
   const subs = f.streams?.filter((s) => s.type === "subtitle") || [];
@@ -26,7 +30,7 @@ function MediaChips({ d }: { d: Detail }) {
     f.audioCodec ? `${f.audioCodec.toUpperCase()}${audio[0]?.channels ? ` ${audio[0].channels > 2 ? `${audio[0].channels - 1}.1` : "2.0"}` : ""}` : "",
     audio.length > 1 ? `${audio.length} audio tracks` : "",
     subs.length ? `${subs.length} subtitle${subs.length === 1 ? "" : "s"}` : "",
-    d.files.length > 1 ? `${d.files.length} versions` : "",
+    (d.versions?.length || 0) > 1 ? `${d.versions!.length} versions` : "",
   ].filter(Boolean);
   if (!chips.length) return null;
   return <div className="tv-chips">{chips.map((c) => <span key={c} className="tv-chip">{c}</span>)}</div>;
@@ -41,6 +45,8 @@ export default function Item() {
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
+  const openMenu = useMenu();
+  const [, setVersionTick] = useState(0);
   const { data: raw, error, reload } = useApi<Detail>(`/api/items/${id}`);
   // Back from the player: what it just finished shows as watched straight
   // away, whatever the server's copy still says.
@@ -130,6 +136,26 @@ export default function Item() {
     }
   };
 
+  // More than one copy (4K and 1080p, say): which one Play uses, and a list to choose from.
+  const choice = playable ? chooseVersion(d) : undefined;
+  const pickVersion = (from: HTMLElement) => {
+    const all = d.versions || [];
+    openMenu({
+      title: "Choose a version",
+      sub: choice?.why === "sdr" ? "This TV isn't showing HDR, so the copy without HDR plays unless you choose another." : undefined,
+      from,
+      actions: all.map((v) => ({
+        key: `v${v.fileId}`,
+        label: [versionLabel(v), versionDetail(v, all)].filter(Boolean).join("  ·  "),
+        icon: v.fileId === choice?.version.fileId ? <Check size={22} /> : <i className="tv-menu-noicon" />,
+        run: () => {
+          rememberVersion(d.id, v.fileId);
+          setVersionTick((n) => n + 1);
+        },
+      })),
+    });
+  };
+
   const seasons = d.kind === "show" ? mergeSeasons(d.children, guide) : [];
   const thisSeason = d.kind === "season" ? guide?.seasons.find((s) => s.itemId === d.id) : undefined;
   const episodes = d.kind === "season" ? mergeEpisodes(d.children, guide, d.seasonNumber) : [];
@@ -178,6 +204,11 @@ export default function Item() {
             )}
             {resume > 0 && target && (
               <TvButton fk="restart" icon={<Refresh size={22} />} onClick={() => play(target.id, true)}>From the start</TvButton>
+            )}
+            {choice && (
+              <TvButton fk="version" icon={<Tv size={22} />} onClick={() => pickVersion(document.activeElement as HTMLElement)}>
+                Version: {versionLabel(choice.version)}
+              </TvButton>
             )}
             <TvButton fk="watched" icon={allWatched ? <Eye size={22} /> : <Check size={22} />} onClick={toggleWatched}>
               {allWatched ? "Mark unwatched" : "Mark watched"}

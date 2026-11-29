@@ -5,6 +5,7 @@ import { api, Card, Detail, episodeLabel, fmtTime, Marker, MediaFile, PlayInfo }
 import { creditsStart, finishedAt, finishedOnHome, playerClosed } from "../homeHidden";
 import { Back, Copy, External, Forward, Fullscreen, Mute, Pause, Play, Rewind, Subtitles, Volume } from "../components/Icons";
 import { native, NativeEnded, nativePlay } from "../native";
+import { chooseVersion } from "../versions";
 import {
   backgrounds, BackgroundKey, colors, ColorKey, fetchTrack, langOf, LoadedTrack, loadDelay, loadPrefs, pickTrack, saveDelay, savePrefs,
   sizes, SizeKey, SubPrefs, clampPos, describePos, OnlineSubs, SubRenderer, SubTrack, trackLabel, trackTags,
@@ -256,6 +257,17 @@ export default function Player() {
       try {
         const d = await api.get<Detail>(`/api/items/${id}`);
         if (cancelled) return;
+        // Which copy plays (see versions.ts). The same title in another
+        // library plays as that library's title; one of this title's own
+        // files goes to the front, where the rest of the player looks.
+        const wanted = Number(params.get("file")) || chooseVersion(d)?.version.fileId || 0;
+        const other = d.versions?.find((v) => v.fileId === wanted && v.itemId !== d.id);
+        if (other) {
+          nav(`/play/${other.itemId}?file=${other.fileId}${params.get("from") === "0" ? "&from=0" : ""}`, { replace: true });
+          return;
+        }
+        const at = d.files.findIndex((f) => f.id === wanted);
+        if (at > 0) d.files.unshift(...d.files.splice(at, 1));
         setItem(d);
         setMarkers([]);
         api.get<Marker[]>(`/api/items/${d.id}/markers?recap=1`).then((m) => !cancelled && setMarkers(m), () => {});
