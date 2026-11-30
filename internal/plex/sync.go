@@ -157,7 +157,7 @@ type Syncer struct {
 	// Plex Watchlist is copied too (see watchlist.go).
 	Account func(ctx context.Context) Account
 	// WatchlistChanged is called after titles from the Plex Watchlist are
-	// added to a user's watchlist.
+	// added to a user's watchlist, or finished ones taken off it.
 	WatchlistChanged func(uid int64)
 	watchlistNow     bool // a sync was asked for by hand: copy the Watchlist now
 }
@@ -290,6 +290,18 @@ func (s *Syncer) once(ctx context.Context) bool {
 	sctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	checked, updated, err := s.sync(sctx, c, pm)
 	cancel()
+
+	// What was finished in Plex leaves the watchlist, as it does when it is
+	// finished here.
+	if err == nil {
+		if users, perr := s.db.PruneWatchlist(ctx, 0, false); perr != nil {
+			log.Printf("plex watch sync: watchlist: %v", perr)
+		} else if s.WatchlistChanged != nil {
+			for _, u := range users {
+				s.WatchlistChanged(u)
+			}
+		}
+	}
 
 	took := time.Since(began)
 	s.mu.Lock()

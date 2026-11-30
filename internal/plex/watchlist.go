@@ -19,7 +19,8 @@ import (
 // read from plex.tv's Discover service with the server's Plex token (the
 // owner's). Each film or show on it is added to the Plexodus watchlist of
 // the account that receives the owner's watch state, once: taking it off
-// the list in Plexodus afterwards sticks. Titles that aren't in the library
+// the list in Plexodus afterwards sticks, and so does a watched title
+// leaving the list by itself (already watched ones are never added). Titles that aren't in the library
 // yet are remembered and added as soon as they arrive. Nothing is ever
 // written to Plex.
 
@@ -298,8 +299,15 @@ func (s *Syncer) copyWatchlist(ctx context.Context, c *Client, pm PathMap) (Watc
 		if id == 0 {
 			continue
 		}
+		// Already watched: remembered as copied, but left off the watchlist
+		// (watched titles leave it by themselves, see db.PruneWatchlist).
+		done := s.db.Watched(ctx, uid, id)
 		// Keep Plex's order: the most recently watchlisted sorts first.
 		err = s.db.Tx(ctx, func(tx *sql.Tx) error {
+			if done {
+				_, err := tx.Exec(`UPDATE plex_watchlist SET item_id = ? WHERE user_id = ? AND plex_key = ?`, id, uid, r.key)
+				return err
+			}
 			res, err := tx.Exec(`INSERT INTO watchlist(user_id, item_id, added_at) VALUES(?, ?, ?)
 				ON CONFLICT(user_id, item_id) DO NOTHING`, uid, id, now-int64(r.pos))
 			if err != nil {

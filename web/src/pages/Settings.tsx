@@ -438,6 +438,7 @@ function PlexWatchlistLine({ wl }: { wl: NonNullable<PlexT["sync"]["extras"]["wa
           Your Plex Watchlist is copied to your watchlist here every 15 minutes: {wl.copied.toLocaleString()} of{" "}
           {wl.onPlex.toLocaleString()} {wl.onPlex === 1 ? "title" : "titles"} found in your library
           {missing > 0 && `; ${missing.toLocaleString()} ${missing === 1 ? "isn't" : "aren't"} in your library yet and will be added when ${missing === 1 ? "it arrives" : "they arrive"}`}.
+          {" "}Titles you've already watched are left off, and a title leaves your watchlist once you've watched it.
           {wl.error && <span className="err-inline"> · last attempt failed: {wl.error}</span>}
           {waiting.length > 0 && (
             <details style={{ marginTop: 4 }}>

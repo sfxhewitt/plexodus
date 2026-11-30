@@ -123,11 +123,13 @@ export function forgetFinished(id: number) {
  * episodes, that the player just finished shows as watched. Once the server
  * agrees nothing changes.
  */
-export function withFinished<T extends { id: number; kind: string; watched?: boolean; position?: number; children?: Card[]; onDeck?: Card }>(d: T): T {
+export function withFinished<T extends { id: number; kind: string; watched?: boolean; position?: number; watchlisted?: boolean; children?: Card[]; onDeck?: Card }>(d: T): T {
   if (!finishedHere.size) return d;
   const fix = <C extends { id: number; watched?: boolean; position?: number }>(c: C): C =>
     justFinished(c.id) && !c.watched ? { ...c, watched: true, position: 0 } : c;
   let out = fix(d);
+  // A finished film leaves the watchlist (the server takes it off).
+  if (d.kind === "movie" && d.watchlisted && justFinished(d.id)) out = { ...out, watchlisted: false };
   if (d.children?.some((c) => justFinished(c.id) && !c.watched)) out = { ...out, children: d.children.map(fix) };
   // A show's "next up" that was just finished: the server will name the next
   // episode shortly; until then don't offer to resume the finished one.
