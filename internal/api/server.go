@@ -90,6 +90,18 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, sc *scanner.Scanner,
 	s.plexSync.Account = s.plexAccount
 	s.plexSync.WatchlistChanged = s.forgetHome
 	s.signKey, _ = hex.DecodeString(key)
+	// Once: everything already watched leaves the watchlists (from then on
+	// titles leave as they are finished, see db.PruneWatchlist).
+	if d.Setting(ctx, "watchlist_pruned") == "" {
+		if users, err := d.PruneWatchlist(ctx, 0, true); err != nil {
+			log.Printf("watchlist: %v", err)
+		} else {
+			d.SetSetting(ctx, "watchlist_pruned", "1")
+			if len(users) > 0 {
+				log.Printf("watchlist: took the titles already watched off %d watchlist(s)", len(users))
+			}
+		}
+	}
 	if d.Setting(ctx, "api_key") == "" {
 		d.SetSetting(ctx, "api_key", randomHex(16))
 	}

@@ -578,10 +578,10 @@ func (s *Server) buildHome(w http.ResponseWriter, r *http.Request) {
 
 // Up Next windows (see upNext).
 const (
-	upNextPartialDays = 7   // half-watched films and episodes
-	upNextShowDays    = 60  // shows with an episode finished recently
-	upNextReturnDays  = 365 // shows that may have come back with new episodes
-	upNextNewDays     = 30  // ...if the new episode arrived this recently
+	upNextPartialDays = 7       // half-watched films and episodes
+	upNextShowDays    = 60      // shows with an episode finished recently
+	upNextReturnDays  = 3 * 365 // shows that may have come back with new episodes
+	upNextNewDays     = 30      // ...if the new episode arrived this recently
 	upNextMax         = 30
 
 	// A film or episode joins Up Next only once this much of it has been
@@ -611,7 +611,7 @@ func (s *Server) upNextMinMinutes(ctx context.Context) int {
 //   - the next episode of each show with an episode finished in the last
 //     60 days;
 //   - shows that have come back: everything up to the latest season was
-//     watched (within the last year) and a new episode arrived in the last
+//     watched (within the last three years) and a new episode arrived in the last
 //     30 days. Those sort by when the new episode arrived.
 //
 // Items and shows removed with "Remove from Up Next" stay off until they
@@ -1082,6 +1082,7 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		uid, id, pos, body.Duration, watched, boolInt(watched), now, now)
 	if err == nil && watched {
 		err = db.RecordPlay(ctx, s.db.W, uid, id, db.Now(), body.Duration, "plexodus")
+		s.pruneWatchlist(ctx, uid)
 		s.forgetHome(uid)
 	}
 	if took := time.Since(began); err != nil || took > 3*time.Second {
@@ -1210,6 +1211,9 @@ func (s *Server) handleWatched(w http.ResponseWriter, r *http.Request) {
 		ON CONFLICT(user_id, item_id) DO UPDATE SET watched = excluded.watched, position = 0,
 			play_count = watch_state.play_count + excluded.play_count, updated_at = excluded.updated_at`,
 		id, uid, body.Watched, boolInt(body.Watched), db.Now())
+	if err == nil && body.Watched {
+		s.pruneWatchlist(r.Context(), uid)
+	}
 	s.forgetHome(uid)
 	if err != nil {
 		writeErr(w, 500, err.Error())

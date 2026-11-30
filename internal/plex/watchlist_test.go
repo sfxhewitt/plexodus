@@ -2,6 +2,7 @@ package plex
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -176,11 +177,26 @@ func TestCopyPlexWatchlist(t *testing.T) {
 		t.Errorf("re-added on Plex but not copied: %s", got)
 	}
 
+	// A film already watched is remembered but never put on the watchlist.
+	add(9, 1, "movie", "Seen It", 2001, 4242)
+	ids["seenit"] = []any{map[string]any{"id": "tmdb://4242"}}
+	exec(`INSERT INTO watch_state(user_id, item_id, position, duration, watched, updated_at) VALUES(1, 9, 0, 100, 1, 50)`)
+	list = append(list, entry{"seenit", "movie", "Seen It", 2001})
+	s.syncWatchlist(ctx, c, nil)
+	if got := onList(); strings.Contains(got, "9") {
+		t.Errorf("a watched film was put on the watchlist: %s", got)
+	}
+	var linked sql.NullInt64
+	d.R.QueryRow(`SELECT item_id FROM plex_watchlist WHERE plex_key = 'seenit'`).Scan(&linked)
+	if linked.Int64 != 9 {
+		t.Errorf("watched film not remembered as copied: %v", linked)
+	}
+
 	// A token plex.tv refuses is reported, and the list is left alone.
 	before := onList()
 	token = "other"
 	s.syncWatchlist(ctx, c, nil)
-	if st := s.WatchlistStatus(ctx); !strings.Contains(st.Error, "token") || st.OnPlex != 7 {
+	if st := s.WatchlistStatus(ctx); !strings.Contains(st.Error, "token") || st.OnPlex != 8 {
 		t.Errorf("refused token status %+v", st)
 	}
 	if onList() != before {

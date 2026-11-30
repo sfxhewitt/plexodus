@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -83,6 +85,14 @@ func notInLibs(libs map[int64]bool) string {
 }
 
 // ---- watchlist and Continue Watching ----
+
+// pruneWatchlist takes what the user has just finished off their watchlist
+// (see db.PruneWatchlist). Callers refresh Home themselves.
+func (s *Server) pruneWatchlist(ctx context.Context, uid int64) {
+	if _, err := s.db.PruneWatchlist(ctx, uid, false); err != nil {
+		log.Printf("watchlist: %v", err)
+	}
+}
 
 // handleWatchlist adds ({"on": true}) or removes ({"on": false}) a film or show.
 func (s *Server) handleWatchlist(w http.ResponseWriter, r *http.Request) {
