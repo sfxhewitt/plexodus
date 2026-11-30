@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Hls from "hls.js";
-import { api, Card, Detail, episodeLabel, fmtTime, Marker, MediaFile, PlayInfo } from "../api";
+import { api, ApiError, Card, Detail, episodeLabel, fmtTime, Marker, MediaFile, PlayInfo } from "../api";
 import { creditsStart, finishedAt, finishedOnHome, playerClosed } from "../homeHidden";
-import { Back, Copy, External, Forward, Fullscreen, Mute, Pause, Play, Rewind, Subtitles, Volume } from "../components/Icons";
+import { Back, Copy, External, Forward, Fullscreen, Mute, Pause, Play, Rewind, Subtitles, Users, Volume } from "../components/Icons";
 import { native, NativeEnded, nativePlay } from "../native";
 import { chooseVersion } from "../versions";
+import { together, TogetherAction, togetherDrift, togetherLink, togetherPollMs, TogetherState } from "../together";
 import {
   backgrounds, BackgroundKey, colors, ColorKey, fetchTrack, langOf, LoadedTrack, loadDelay, loadPrefs, pickTrack, saveDelay, savePrefs,
   sizes, SizeKey, SubPrefs, clampPos, describePos, OnlineSubs, SubRenderer, SubTrack, trackLabel, trackTags,
@@ -170,6 +171,17 @@ export default function Player() {
   markersRef.current = markers;
   const nativeMode = !!native;
 
+  // Watch together (../together.ts): ?together=CODE keeps this player in
+  // step with a shared session; ?together=new starts one for this title.
+  // Without the parameter nothing here runs and playback is as before.
+  const tgParam = nativeMode ? null : params.get("together");
+  const [tg, setTg] = useState<TogetherState>();
+  const [tgPanel, setTgPanel] = useState(false);
+  const [tgCopied, setTgCopied] = useState(false);
+  const tgRef = useRef<TogetherState>();
+  tgRef.current = tg;
+  const tgSeq = useRef(-1); // the last change this player has followed (or made)
+
   // Subtitles (see ../subtitles.ts).
   const [subTracks, setSubTracks] = useState<SubTrack[]>([]);
   const [subTrack, setSubTrack] = useState<SubTrack>();
@@ -263,7 +275,8 @@ export default function Player() {
         const wanted = Number(params.get("file")) || chooseVersion(d)?.version.fileId || 0;
         const other = d.versions?.find((v) => v.fileId === wanted && v.itemId !== d.id);
         if (other) {
-          nav(`/play/${other.itemId}?file=${other.fileId}${params.get("from") === "0" ? "&from=0" : ""}`, { replace: true });
+          const tg = params.get("together");
+          nav(`/play/${other.itemId}?file=${other.fileId}${params.get("from") === "0" ? "&from=0" : ""}${tg ? `&together=${tg}` : ""}`, { replace: true });
           return;
         }
         const at = d.files.findIndex((f) => f.id === wanted);
@@ -677,6 +690,10 @@ export default function Player() {
         pendingSeek.current = undefined;
         if (t > 0) v.currentTime = t;
       }
+      if (tgParam) {
+        if (tgRef.current) tgApply(tgRef.current);
+        return;
+      }
       v.play().catch(() => setPlaying(false));
       return;
     }
@@ -692,10 +709,15 @@ export default function Player() {
     if (audioOffsetRef.current > 0) delayDirect(audioOffsetRef.current);
     const from = params.get("from");
     const start = from != null ? Number(from) : info?.position || 0;
-    if (start > 0 && start < v.duration - 5) v.currentTime = start;
+    if (!tgParam && start > 0 && start < v.duration - 5) v.currentTime = start;
     // Some browsers "play" unsupported video as audio only.
     if (info?.file.videoCodec && v.videoWidth === 0) {
       setUnsupported(`This browser can't decode ${info.file.videoCodec.toUpperCase()} video`);
+      return;
+    }
+    if (tgParam) {
+      // In a session: start where everyone is, playing only if they are.
+      if (tgRef.current) tgApply(tgRef.current);
       return;
     }
     v.play().catch(() => setPlaying(false));
@@ -777,8 +799,10 @@ export default function Player() {
   const toggle = () => {
     const v = video.current;
     if (!v) return;
+    const action = v.paused ? "play" : "pause";
     if (v.paused) v.play();
     else v.pause();
+    tgSend(action);
   };
   const onVideoClick = () => {
     if (revealTap.current) {
@@ -797,11 +821,13 @@ export default function Player() {
   // Seek to an absolute position in the file. A converted stream can only
   // seek within what the server has produced so far; anything else starts
   // a new stream from that point.
-  const seekTo = (target: number) => {
+  // `quiet`: following someone else's seek, so don't send it back.
+  const seekTo = (target: number, quiet = false) => {
     const v = video.current;
     if (!v) return;
     const total = inHls ? dur : v.duration || 0;
     target = Math.max(0, Math.min(total || target, target));
+    if (!quiet) tgSend("seek", target);
     if (!inHls || sessionRef.current?.vod) {
       v.currentTime = target;
       return;
@@ -821,6 +847,97 @@ export default function Player() {
     setTime(target);
   };
   const seek = (delta: number) => seekTo(absTime() + delta);
+
+  // Watch together: send this viewer's play, pause and seek to the session,
+  // and follow everyone else's.
+  const tgSend = (action: TogetherAction, position = absTime()) => {
+    const s = tgRef.current;
+    if (!s) return;
+    together.control(s.code, action, position).then((st) => {
+      tgSeq.current = Math.max(tgSeq.current, st.seq);
+      setTg(st);
+    }, () => {});
+  };
+  const tgApply = (st: TogetherState) => {
+    tgSeq.current = st.seq;
+    const v = video.current;
+    if (!v) return;
+    if (Math.abs(absTime() - st.position) > 1) seekTo(st.position, true);
+    if (st.playing && v.paused) v.play().catch(() => showToast("Press play to join in"));
+    else if (!st.playing && !v.paused) v.pause();
+  };
+  // The session effect outlives renders; it reaches the current player through this.
+  const tgLatest = useRef({ tgApply, absTime, seekTo, showToast });
+  tgLatest.current = { tgApply, absTime, seekTo, showToast };
+
+  useEffect(() => {
+    if (!tgParam || !item || !info || unsupported) return;
+    let stop = false;
+    let code = "";
+    (async () => {
+      try {
+        let st: TogetherState;
+        if (tgParam === "new") {
+          const from = params.get("from");
+          st = await together.create(item.id, item.files[0].id, from != null ? Number(from) : info.position || 0);
+        } else {
+          st = await together.join(tgParam);
+        }
+        if (stop) {
+          if (tgParam === "new") together.leave(st.code);
+          return;
+        }
+        code = st.code;
+        tgRef.current = st;
+        setTg(st);
+        tgLatest.current.tgApply(st);
+        if (tgParam === "new") {
+          // The address now joins this session, so a reload stays in it.
+          nav(`/play/${item.id}?file=${st.fileId}&together=${st.code}`, { replace: true });
+          setTgPanel(true);
+        }
+      } catch (e) {
+        if (!stop) tgLatest.current.showToast((e as Error).message);
+      }
+    })();
+    const timer = setInterval(async () => {
+      if (!code) return;
+      const { tgApply, absTime, seekTo, showToast } = tgLatest.current;
+      try {
+        const st = await together.state(code);
+        if (stop || st.seq < tgSeq.current) return;
+        setTg(st);
+        const v = video.current;
+        if (st.seq > tgSeq.current) {
+          if (st.by) showToast(`${st.by}: ${st.playing ? "playing" : "paused"} at ${fmtTime(st.position)}`);
+          tgApply(st);
+        } else if (v && st.playing && !v.paused && v.readyState >= 3 && Math.abs(absTime() - st.position) > togetherDrift) {
+          seekTo(st.position, true);
+        }
+      } catch (e) {
+        if (stop || !(e instanceof ApiError)) return;
+        if (e.status === 403) {
+          // Dropped after going quiet (a sleeping laptop): just join again.
+          together.join(code).catch(() => {});
+        } else if (e.status === 404) {
+          code = "";
+          tgRef.current = undefined;
+          setTg(undefined);
+          showToast("The watch-together session has ended");
+        }
+      }
+    }, togetherPollMs);
+    const onHide = () => code && together.leave(code);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+      window.removeEventListener("pagehide", onHide);
+      if (code) together.leave(code);
+      tgRef.current = undefined;
+      setTg(undefined);
+    };
+  }, [!!tgParam, item?.id, !!info, !!unsupported]);
   const fullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else wrap.current?.requestFullscreen?.();
@@ -1143,6 +1260,31 @@ export default function Player() {
             <div className="spacer" />
             {inHls && <span className="ends-at muted">Converted for this browser</span>}
             {endsAt && <span className="ends-at">Ends at {endsAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
+            {tg && (
+              <div className="together-wrap">
+                <button className="btn glass sm together-btn" onClick={() => setTgPanel((o) => !o)} aria-expanded={tgPanel}
+                  title="Watch together" aria-label={`Watching together: ${tg.people.length}`}>
+                  <Users size={18} /> {tg.people.length}
+                </button>
+                {tgPanel && (
+                  <div className="together-panel">
+                    <div className="muted small">Watching together</div>
+                    <div>{tg.people.join(", ")}</div>
+                    <div className="together-code">{tg.display}</div>
+                    <div className="muted small">Share the code or the link. Whoever joins needs an account on this server that can see this title.</div>
+                    <button className="btn glass sm" onClick={async () => {
+                      await navigator.clipboard?.writeText(togetherLink(tg.code));
+                      setTgCopied(true);
+                      setTimeout(() => setTgCopied(false), 1500);
+                    }}><Copy size={16} /> {tgCopied ? "Copied" : "Copy link"}</button>
+                    <button className="btn glass sm" onClick={() => {
+                      setTgPanel(false);
+                      if (item && info) nav(`/play/${item.id}?file=${info.file.id}`, { replace: true });
+                    }}>Leave and watch alone</button>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="sub-wrap">
               <button className={`icon-btn ${subTrack ? "on" : ""} ${subState.loading ? "busy" : ""}`} onClick={() => setSubMenu((o) => !o)}
                 aria-label="Subtitles and audio sync" aria-expanded={subMenu} title="Subtitles and audio sync (c)">

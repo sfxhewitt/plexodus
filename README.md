@@ -183,6 +183,10 @@ media.example.com {
 
 Sign-in is rate-limited per IP (10 failed attempts per 10 minutes). When a local reverse proxy is in front, the real client IP is taken from `X-Forwarded-For`.
 
+### Watch together
+
+On a film or episode, **Watch together** starts the web player with a session code (like `K7QM-2XPA`) and a link to share. Anyone with an account on your server who can see that title opens the link, or types the code under the avatar menu → **Join watch together**, and lands at the spot everyone else is at. Play, pause and seeking by anyone apply to everyone. Each person streams the file themselves exactly as they would alone (nothing is transcoded); the server only keeps the shared position, in memory. A session ends when the last person leaves. For now this is in the web player only.
+
 ## Profiles and kids mode
 
 Each account can have up to 8 profiles, Netflix-style: everyone in the house gets their own Continue Watching, watchlist, watched status and library choices, without separate passwords. Add them from the avatar menu → **Manage profiles** on the web, or **Settings → Manage profiles** on the TV. When an account has profiles, **Who's watching?** appears each time the app starts.

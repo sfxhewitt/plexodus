@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, art, Card, Detail, episodeLabel, fmtRuntime, fmtSize, fmtTime, resolution, ShareTarget, shareToPlex, logoArt } from "../api";
 import { Img, PosterCard, Row } from "../components/Cards";
 import { MoodProfile } from "../components/Picks";
-import { Check, Eye, Play, Plus, Refresh, Search, Share, Wand, X } from "../components/Icons";
+import { Check, Eye, Play, Plus, Refresh, Search, Share, Users, Wand, X } from "../components/Icons";
+import { native } from "../native";
 import { useApi, useDebounced, useUser } from "../hooks";
 import { initials } from "../people";
 import { countLabel, episodeStatus, fmtAirDate, Guide, GuideEpisode, mergeEpisodes, mergeSeasons, seasonCard, seasonSub } from "../guide";
@@ -313,6 +314,11 @@ export default function Item() {
                 <Play size={18} />
                 {resume ? `Resume ${fmtTime(resume)}` : "Play"}
                 {target !== d && target.kind === "episode" && <span className="btn-sub">{episodeLabel(target)}</span>}
+              </button>
+            )}
+            {target && !native && (
+              <button className="btn glass" title="Watch with people elsewhere, in step" onClick={() => nav(`/play/${target.id}?together=new`)}>
+                <Users size={18} /> Watch together
               </button>
             )}
             {resume > 0 && playable && (
