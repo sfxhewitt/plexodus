@@ -198,6 +198,7 @@ Flags override environment variables.
 | `-addr` | `PLEXODUS_ADDR` | `:8484` | Listen address |
 | `-data` | `PLEXODUS_DATA` | `./data` | Database and artwork cache |
 | `-tmdb-key` | `TMDB_API_KEY` | | TMDB v3 key or v4 read token (can also be set in Settings) |
+| `-country` | `PLEXODUS_COUNTRY` | `GB` | When two shows share a name and the files fit both, the one from this country is matched (`none` turns it off) |
 | `-anthropic-key` | `ANTHROPIC_API_KEY` | | Anthropic API key for plain-English search (can also be set in Settings; without one a built-in parser is used) |
 | `-ask-model` | `PLEXODUS_ASK_MODEL` | `claude-opus-5-5` | Claude model used for plain-English search |
 | `-scan-interval` | `PLEXODUS_SCAN_INTERVAL` | `15m` | Periodic rescan of all libraries, one at a time (`0` disables) |

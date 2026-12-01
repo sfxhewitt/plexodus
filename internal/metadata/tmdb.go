@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-const apiBase = "https://api.themoviedb.org/3"
+// A variable so tests can point it at a stand-in server.
+var apiBase = "https://api.themoviedb.org/3"
 
 type TMDB struct {
 	key    string
@@ -97,6 +98,8 @@ type SearchResult struct {
 	Overview      string  `json:"overview"`
 	PosterPath    string  `json:"poster_path"`
 	Popularity    float64 `json:"popularity"`
+	// Shows only: where it was made ("GB", "AU").
+	OriginCountry []string `json:"origin_country"`
 }
 
 func (r SearchResult) DisplayTitle() string {
@@ -203,7 +206,12 @@ type ShowDetails struct {
 	Genres         []Genre        `json:"genres"`
 	Images         Images         `json:"images"`
 	ContentRatings ContentRatings `json:"content_ratings"`
-	ExternalIDs    struct {
+	OriginCountry  []string       `json:"origin_country"`
+	Seasons        []struct {
+		SeasonNumber int `json:"season_number"`
+		EpisodeCount int `json:"episode_count"`
+	} `json:"seasons"`
+	ExternalIDs struct {
 		ImdbID string `json:"imdb_id"`
 	} `json:"external_ids"`
 }

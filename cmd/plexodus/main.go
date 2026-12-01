@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -56,6 +57,9 @@ func main() {
 	}
 	art := metadata.NewArtCache(cfg.ArtworkDir)
 	agent := metadata.NewAgent(d, tmdbKey, art)
+	if c := strings.ToUpper(strings.TrimSpace(cfg.Country)); len(c) == 2 {
+		agent.Country = c
+	}
 	prober := probe.NewWorker(d, cfg.FFprobe, cfg.ProbeWorkers)
 	sc := scanner.New(d, cfg.ScanWorkers)
 	streams := stream.New(cfg.FFmpeg, cfg.StreamDir)

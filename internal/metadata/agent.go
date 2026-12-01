@@ -19,6 +19,11 @@ type Agent struct {
 	keys keyHolder
 	Art  *ArtCache
 	kick chan struct{}
+
+	// Country breaks ties between shows that share a name (see samename.go).
+	Country string
+	// OnRematch, when set, is called after shows were moved to another match.
+	OnRematch func()
 }
 
 func NewAgent(d *db.DB, key string, art *ArtCache) *Agent {
@@ -51,6 +56,9 @@ func (a *Agent) Run(ctx context.Context) {
 		}
 		if ctx.Err() != nil {
 			return
+		}
+		if n == 0 && a.Enabled() {
+			n = a.rematchSameName(ctx)
 		}
 		if n == 0 && a.Enabled() {
 			n = a.backfillCerts(ctx)
@@ -146,10 +154,17 @@ func (a *Agent) matchItem(ctx context.Context, it pendingItem) bool {
 	if it.kind == "show" {
 		kind = "tv"
 	}
-	results, err := t.Search(ctx, kind, it.title, it.year)
+	title, country := it.title, a.Country
+	if kind == "tv" {
+		// "Show Name (UK)" on a folder says which country's show it is.
+		if t, c := splitCountryTag(title); c != "" {
+			title, country = t, c
+		}
+	}
+	results, err := t.Search(ctx, kind, title, it.year)
 	if err == nil && len(results) == 0 && it.year > 0 {
 		// Years in filenames are often off by one; retry without it.
-		results, err = t.Search(ctx, kind, it.title, 0)
+		results, err = t.Search(ctx, kind, title, 0)
 		results = preferYear(results, it.year)
 	}
 	if err != nil {
@@ -163,7 +178,11 @@ func (a *Agent) matchItem(ctx context.Context, it pendingItem) bool {
 		a.setState(ctx, it.id, "unmatched")
 		return true
 	}
-	if err := a.Apply(ctx, it.id, it.kind, results[0].ID); err != nil {
+	pick := results[0].ID
+	if kind == "tv" {
+		pick = a.pickShow(ctx, it.id, results, results[0].DisplayTitle(), country)
+	}
+	if err := a.Apply(ctx, it.id, it.kind, pick); err != nil {
 		log.Printf("metadata: apply %q: %v", it.title, err)
 		a.setState(ctx, it.id, "error")
 	}
