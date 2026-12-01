@@ -65,6 +65,7 @@ type Server struct {
 	homes      homeCache
 	thumbs     *thumbs.Manager
 	phone      phoneSessions
+	together   togetherSessions
 	comp       *companion
 	tunnel     *tunnel
 	moods      moodCache
@@ -208,6 +209,11 @@ func (s *Server) Handler() http.Handler {
 	user("GET /api/lipsync/sessions/{code}", s.handleLipsyncPoll)
 	user("POST /api/lipsync/sessions/{code}/applied", s.handleLipsyncApplied)
 	user("GET /api/lipsync/sessions/{code}/qr.png", s.handleLipsyncQR)
+	user("POST /api/together", s.handleTogetherCreate)
+	user("GET /api/together/{code}", s.handleTogetherState)
+	user("POST /api/together/{code}/join", s.handleTogetherJoin)
+	user("POST /api/together/{code}/control", s.handleTogetherControl)
+	user("POST /api/together/{code}/leave", s.handleTogetherLeave)
 	user("POST /api/hls/{sid}/ping", s.handleHLSPing)
 	user("POST /api/hls/{sid}/stop", s.handleHLSStop)
 	user("GET /api/hls/{sid}/{name}", s.handleHLSFile)

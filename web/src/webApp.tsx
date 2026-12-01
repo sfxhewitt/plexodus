@@ -20,6 +20,7 @@ import History from "./pages/History";
 import Watchlist from "./pages/Watchlist";
 import Person from "./pages/Person";
 import Companion from "./pages/Companion";
+import Together from "./pages/Together";
 import "./styles.css";
 
 function Shell() {
@@ -47,6 +48,8 @@ function Shell() {
           <Route path="/history" element={<History />} />
           <Route path="/watchlist" element={<Watchlist />} />
           <Route path="/scene" element={<Companion />} />
+          <Route path="/together" element={<Together />} />
+          <Route path="/together/:code" element={<Together />} />
           <Route path="/wrapped" element={<Wrapped />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

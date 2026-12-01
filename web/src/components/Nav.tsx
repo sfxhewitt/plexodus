@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Activity, api, Library, looksLikeQuestion } from "../api";
 import { useApi, useUser } from "../hooks";
-import { deviceLipSync } from "../native";
+import { deviceLipSync, native } from "../native";
 import { backToTv, canReturnToTv } from "../tv/detect";
 import { Bookmark, Clock, Film, Grid, Home, Logout, Pulse, Search, Settings, Sparkle, Tv, X } from "./Icons";
 import { ProfileAvatar } from "./Profiles";
@@ -186,6 +186,7 @@ export function Nav() {
               </div>
               <button onClick={() => (setMenu(false), openProfiles?.())}>Switch profile</button>
               {!user?.isProfile && <button onClick={() => (setMenu(false), openProfiles?.(true))}>Manage profiles</button>}
+              {!native && <button onClick={() => (setMenu(false), nav("/together"))}>Join watch together</button>}
               <hr />
               <button onClick={logout}><Logout size={16} /> Sign out{user?.isProfile ? ` of ${user.username}` : ""}</button>
               {user && !user.isAdmin && !user.isProfile && (
