@@ -13,6 +13,7 @@ type Config struct {
 	Addr         string
 	DataDir      string
 	TMDBKey      string
+	Country      string
 	FFprobe      string
 	FFmpeg       string
 	StreamDir    string
@@ -65,6 +66,7 @@ func Load() *Config {
 	flag.StringVar(&c.FFprobe, "ffprobe", env("PLEXODUS_FFPROBE", "ffprobe"), "ffprobe binary")
 	flag.StringVar(&c.FFmpeg, "ffmpeg", env("PLEXODUS_FFMPEG", "ffmpeg"), "ffmpeg binary, used only to remux files a browser can't play as they are")
 	flag.IntVar(&c.ProbeWorkers, "probe-workers", envInt("PLEXODUS_PROBE_WORKERS", 0), "concurrent background ffprobe jobs; 0 (default) probes only when playback starts, which avoids reading every file on cloud mounts")
+	flag.StringVar(&c.Country, "country", env("PLEXODUS_COUNTRY", "GB"), "two-letter country whose version wins when two shows share a name (\"none\" turns this off)")
 	flag.IntVar(&c.ScanWorkers, "scan-workers", envInt("PLEXODUS_SCAN_WORKERS", 16), "concurrent directory listings during a scan")
 	flag.DurationVar(&c.ScanInterval, "scan-interval", envDur("PLEXODUS_SCAN_INTERVAL", 15*time.Minute), "periodic scan interval (0 disables)")
 	flag.IntVar(&c.FullScanHour, "full-scan-hour", envInt("PLEXODUS_FULL_SCAN_HOUR", 4), "local hour (0-23) for the nightly full scan of libraries that trust folder times; -1 disables")

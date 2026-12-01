@@ -85,6 +85,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, sc *scanner.Scanner,
 	s.comp.stills = newStillMaker(cfg.FFmpeg)
 	s.claude = ask.NewClaude(s.anthropicKey(ctx), cfg.AskModel)
 	s.detector = detect.New(d, cfg.FFmpeg, cfg.FFprobe)
+	agent.OnRematch = s.allHomesChanged
 	s.plexSync = plex.NewSyncer(d, s.plexClient, func() bool { return s.importer.Status().Running })
 	s.plexSync.Rematched = s.plexRematched
 	s.plexSync.Account = s.plexAccount
