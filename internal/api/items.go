@@ -1113,15 +1113,19 @@ func (s *Server) handlePlayerClosed(w http.ResponseWriter, r *http.Request) {
 		Duration   float64 `json:"duration"`
 		Ended      bool    `json:"ended"`
 		Stats      *struct {
-			Engine   string `json:"engine"`
-			OK       int    `json:"ok"`
-			Failed   int    `json:"failed"`
-			Skipped  int    `json:"skipped"`
-			Note     string `json:"note"`
-			Started  bool   `json:"started"`
-			Stalled  bool   `json:"stalled"`
-			LengthMs int64  `json:"lengthMs"`
-			TimeMs   int64  `json:"timeMs"`
+			Engine  string `json:"engine"`
+			OK      int    `json:"ok"`
+			Failed  int    `json:"failed"`
+			Skipped int    `json:"skipped"`
+			Note    string `json:"note"`
+			Started bool   `json:"started"`
+			Stalled bool   `json:"stalled"`
+			// How often the picture stopped to buffer, and how often the
+			// player reopened the stream (newer apps).
+			Rebuffers  int   `json:"rebuffers"`
+			Reconnects int   `json:"reconnects"`
+			LengthMs   int64 `json:"lengthMs"`
+			TimeMs     int64 `json:"timeMs"`
 		} `json:"stats"`
 		Saved *struct {
 			Position float64 `json:"position"`
@@ -1144,8 +1148,8 @@ func (s *Server) handlePlayerClosed(w http.ResponseWriter, r *http.Request) {
 		if len(note) > 200 {
 			note = note[:200]
 		}
-		line += fmt.Sprintf("; %s reports ok=%d failed=%d skipped=%d started=%v stalled=%v length=%dms time=%dms %q",
-			st.Engine, st.OK, st.Failed, st.Skipped, st.Started, st.Stalled, st.LengthMs, st.TimeMs, note)
+		line += fmt.Sprintf("; %s reports ok=%d failed=%d skipped=%d started=%v stalled=%v rebuffers=%d reconnects=%d length=%dms time=%dms %q",
+			st.Engine, st.OK, st.Failed, st.Skipped, st.Started, st.Stalled, st.Rebuffers, st.Reconnects, st.LengthMs, st.TimeMs, note)
 	} else if body.Missed {
 		line += "; the app's close message never reached the page (the page noticed by itself, position unknown)"
 	} else {
