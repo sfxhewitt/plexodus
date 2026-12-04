@@ -489,6 +489,9 @@ addEventListener("message", function (e) {
       name: p.name, avatar: p.avatar, color: p.color, kids: p.kids, maxAge: p.kids ? 8 : undefined };
   };
 
+  const trakt: { link: { userCode: string; url: string; expiresAt: number } | null; looks: number;
+    account: { username: string; linkedAt: number; pull: boolean; status: Record<string, unknown> } | null } = { link: null, looks: 0, account: null };
+
   await page.route("**/api/**", (route) => {
     const u = new URL(route.request().url());
     const p = u.pathname;
@@ -660,6 +663,21 @@ addEventListener("message", function (e) {
     if (p === "/api/share/watchlist" && m === "POST") {
       const c = byId.get(route.request().postDataJSON()?.itemId);
       return c ? json(route, { ok: true, already: false, title: c.title, kind: c.kind, name: "Dad" }) : json(route, { error: "nothing to share" }, 404);
+    }
+    // Trakt: set up on the server, not linked; a code is "entered" two looks after it is asked for.
+    if (p.startsWith("/api/trakt")) {
+      const t = trakt;
+      if (p === "/api/trakt/link" && m === "POST") t.link = { userCode: "A1B2C3D4", url: "https://trakt.tv/activate", expiresAt: Date.now() / 1000 + 600 }, t.looks = 0;
+      else if (p === "/api/trakt/link" && m === "DELETE") t.link = null;
+      else if (p === "/api/trakt" && m === "DELETE") t.account = null;
+      else if (p === "/api/trakt" && m === "PUT" && t.account) t.account.pull = !!route.request().postDataJSON()?.pull;
+      else if (p === "/api/trakt/sync" && m === "POST" && t.account) t.account.status.at = Date.now() / 1000;
+      else if (p === "/api/trakt" && m === "GET" && t.link && ++t.looks > 2) {
+        t.link = null;
+        t.account = { username: "daniel", linkedAt: Date.now() / 1000, pull: true,
+          status: { at: Date.now() / 1000, lastOk: Date.now() / 1000, running: false, sent: 2554, pulled: 120, noId: 2, onTrakt: 2554, notFound: 1, fromTrakt: 120 } };
+      }
+      return json(route, { configured: true, appSource: "settings", canSetUp: me().isAdmin, account: t.account, link: t.link });
     }
     if (p === "/api/history" && m === "GET") return json(route, history(st));
     if ((mm = p.match(/^\/api\/history\/(\d+)$/)) && m === "DELETE") {

@@ -807,3 +807,7 @@ body.sheet-open { overflow: hidden; }
 .home-link:hover { text-decoration: underline; }
 .home-removed { padding: 6px var(--gutter) 28px; margin: 0; }
 .home-note { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 210; display: flex; align-items: center; gap: 16px; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 999px; background: rgba(20, 23, 34, 0.96); border: 1px solid var(--border); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55); white-space: nowrap; animation: sheet-up 0.2s var(--ease); }
+
+/* Settings → Trakt: the code to type at trakt.tv/activate. */
+.trakt-code { display: flex; flex-direction: column; gap: 0.8rem; }
+.trakt-code-box { font-size: 2rem; font-weight: 700; letter-spacing: 0.25em; font-variant-numeric: tabular-nums; padding: 0.6rem 1rem; border-radius: 12px; background: rgba(255, 255, 255, 0.08); align-self: flex-start; user-select: all; }

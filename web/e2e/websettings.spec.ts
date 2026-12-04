@@ -64,7 +64,7 @@ async function adminApi(page: import("@playwright/test").Page) {
   return puts;
 }
 
-const SECTIONS = ["libraries", "plex", "playback", "metadata", "people", "server"];
+const SECTIONS = ["libraries", "plex", "trakt", "playback", "metadata", "people", "server"];
 
 test("computer: categories down the left, one shown at a time, and settings save", async ({ page, unhandled }, info) => {
   const puts = await adminApi(page);
@@ -179,5 +179,6 @@ test("someone who isn't the admin gets no category list", async ({ page }) => {
   await page.goto("/settings?tv=0");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.locator(".settings-nav")).toHaveCount(0);
-  await expect(page.locator(".settings")).toContainText("nothing to set up here");
+  // Their own Trakt link is the one thing they can set.
+  await expect(page.getByRole("heading", { name: "Your Trakt account" })).toBeVisible();
 });

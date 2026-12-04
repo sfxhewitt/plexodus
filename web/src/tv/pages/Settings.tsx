@@ -11,6 +11,7 @@ import { TvButton, useBackdrop } from "../components";
 import { focusEl, onBack } from "../focus";
 import { useLibraries, usePageFocus, useToast } from "../hooks";
 import { rtPostersOn, setRtPosters } from "../../rt";
+import TraktChoices from "../Trakt";
 
 /** On/off switch for one library choice. */
 function Toggle({ on, fk, label, onClick }: { on: boolean; fk: string; label: string; onClick: () => void }) {
@@ -436,6 +437,7 @@ export default function SettingsPage() {
         </>
       ),
     }] : []),
+    ...(!user?.kids ? [{ key: "trakt", label: "Trakt", hint: "Send what you watch to trakt.tv", icon: <Refresh size={24} />, body: <TraktChoices /> }] : []),
     ...(admin ? [{ key: "activity", label: "Now watching", hint: "Who is playing what", icon: <Pulse size={24} />, body: null }] : []),
     {
       key: "app", label: "This TV", hint: "App, updates and server", icon: <Tv size={24} />,

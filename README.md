@@ -148,6 +148,16 @@ Then open **Settings → Import from Plex**, press **Save & check connection**, 
 
 Artwork is fetched through your Plex server, resized by it, and cached on local disk. Markers missing from the bulk import are fetched the first time an episode is played.
 
+## Trakt
+
+Each profile can link its own [Trakt](https://trakt.tv) account in **Settings → Trakt** (web, phone or TV): Plexodus shows a code to enter at trakt.tv/activate.
+
+- The first sync sends the profile's whole play history, each play with its own date, leaving out plays Trakt already has within a day of ours. After that every finished play goes to Trakt as it finishes, and what is playing shows there as "watching".
+- **Also bring in what Trakt says I watched** (on by default) marks films and episodes watched elsewhere as watched in Plexodus, without touching a resume point made here more recently. Accounts are checked every 15 minutes; an unchanged account costs one small request.
+- Nothing is ever removed from Trakt, and marking something watched by hand is not sent: only plays are.
+
+The server talks to Trakt as an API app, set once by the admin: make one at [trakt.tv/oauth/applications/new](https://trakt.tv/oauth/applications/new) (name `Plexodus`, redirect uri `urn:ietf:wg:oauth:2.0:oob`) and paste its Client ID and Client Secret into Settings → Trakt, or set `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET` in `/etc/plexodus.env`.
+
 ## rclone mount settings (important)
 
 Plexodus finds new content by rescanning, every 15 minutes by default. That's cheap only if rclone answers folder listings from memory instead of calling the Drive API each time. Mount with a long directory cache, and let rclone's change polling keep that cache fresh:
