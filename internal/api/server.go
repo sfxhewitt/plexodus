@@ -33,6 +33,7 @@ import (
 	"github.com/sfxhewitt/plexodus/internal/scanner"
 	"github.com/sfxhewitt/plexodus/internal/stream"
 	"github.com/sfxhewitt/plexodus/internal/subs"
+	"github.com/sfxhewitt/plexodus/internal/trakt"
 )
 
 type Server struct {
@@ -48,6 +49,7 @@ type Server struct {
 	online   *onlineSubs
 	importer *plex.Importer
 	plexSync *plex.Syncer
+	trakt    *trakt.Syncer
 	claude   *ask.Claude
 	genres   genreCache
 	detector *detect.Detector
@@ -90,6 +92,8 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, sc *scanner.Scanner,
 	s.plexSync.Rematched = s.plexRematched
 	s.plexSync.Account = s.plexAccount
 	s.plexSync.WatchlistChanged = s.forgetHome
+	s.trakt = trakt.NewSyncer(d, s.traktClient)
+	s.trakt.Changed = s.traktChanged
 	s.signKey, _ = hex.DecodeString(key)
 	// Once: everything already watched leaves the watchlists (from then on
 	// titles leave as they are finished, see db.PruneWatchlist).
@@ -217,6 +221,12 @@ func (s *Server) Handler() http.Handler {
 	user("GET /api/watchlist", s.handleWatchlistAll)
 	user("GET /api/history", s.handleHistory)
 	user("DELETE /api/history/{id}", s.handleHistoryRemove)
+	user("GET /api/trakt", s.handleTraktGet)
+	user("PUT /api/trakt", s.handleTraktPut)
+	user("DELETE /api/trakt", s.handleTraktUnlink)
+	user("POST /api/trakt/link", s.handleTraktLink)
+	user("DELETE /api/trakt/link", s.handleTraktLinkCancel)
+	user("POST /api/trakt/sync", s.handleTraktSync)
 	user("GET /api/share/targets", s.handleShareTargets)
 	user("GET /api/ask", s.handleAsk)
 	user("GET /api/companion", s.handleCompanion)
@@ -258,6 +268,7 @@ func (s *Server) Handler() http.Handler {
 	admin("POST /api/invites", s.handleCreateInvite)
 	admin("DELETE /api/invites/{token}", s.handleDeleteInvite)
 	admin("GET /api/fs", s.handleBrowseFS)
+	admin("PUT /api/trakt/app", s.handleTraktApp)
 	admin("GET /api/plex", s.handlePlexGet)
 	admin("PUT /api/plex", s.handlePlexPut)
 	admin("POST /api/plex/test", s.handlePlexTest)

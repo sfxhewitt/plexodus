@@ -397,3 +397,44 @@ CREATE TABLE IF NOT EXISTS online_subs (
     checked_at INTEGER NOT NULL,
     PRIMARY KEY (file_id, lang)
 ) WITHOUT ROWID;
+
+-- A profile's link to its Trakt account (trakt.tv). activity is Trakt's
+-- "watched last changed" stamp when its history was last read, so an
+-- unchanged account costs one small request; pull = 1 also brings what is
+-- watched elsewhere into Plexodus.
+CREATE TABLE IF NOT EXISTS trakt_accounts (
+    user_id       INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    username      TEXT NOT NULL DEFAULT '',
+    access_token  TEXT NOT NULL,
+    refresh_token TEXT NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    linked_at     INTEGER NOT NULL,
+    pull          INTEGER NOT NULL DEFAULT 1,
+    activity      TEXT NOT NULL DEFAULT '',
+    pulled_at     INTEGER NOT NULL DEFAULT 0,
+    status        TEXT NOT NULL DEFAULT ''
+);
+
+-- The account's history as Trakt has it: what stops a play being sent
+-- twice, and what is copied into Plexodus. season = -1 for a film; tmdb is
+-- the film's or the show's TMDB id. applied = 1 once it is in Plexodus.
+CREATE TABLE IF NOT EXISTS trakt_plays (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    trakt_id   INTEGER NOT NULL,
+    tmdb       INTEGER NOT NULL,
+    season     INTEGER NOT NULL,
+    episode    INTEGER NOT NULL,
+    watched_at INTEGER NOT NULL,
+    applied    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, trakt_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS trakt_plays_pending ON trakt_plays(user_id, tmdb) WHERE applied = 0;
+
+-- Plays (watch_history rows) dealt with for Trakt: sent | scrobbled (sent
+-- as it finished) | dup (Trakt had it already) | notfound (Trakt doesn't
+-- know the title).
+CREATE TABLE IF NOT EXISTS trakt_pushed (
+    history_id INTEGER PRIMARY KEY REFERENCES watch_history(id) ON DELETE CASCADE,
+    state      TEXT NOT NULL,
+    at         INTEGER NOT NULL
+);

@@ -1093,6 +1093,7 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.homeChanged(uid) // resume points and Continue Watching
+	s.trakt.Playing(s.baseCtx, uid, id, body.Position, body.Duration, body.State, watched)
 	// Near the end of an episode, get the next one's skip markers ready.
 	if s.detector != nil && body.Duration > 0 && body.Position/body.Duration > 0.7 {
 		s.detector.OnNearEnd(s.baseCtx, id)

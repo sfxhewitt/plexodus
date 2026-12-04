@@ -68,6 +68,7 @@ func main() {
 	go srv.WarmArtwork(ctx)
 	go srv.RunPlexSync(ctx)
 	go srv.RunPlexFriends(ctx)
+	go srv.RunTrakt(ctx)
 	go srv.RunDetector(ctx)
 	go srv.RunUpdateStatus(ctx)
 
