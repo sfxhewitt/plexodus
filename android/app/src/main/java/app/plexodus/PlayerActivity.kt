@@ -94,6 +94,16 @@ class PlayerActivity : Activity() {
     private var bootId = ""
     private var reconnecting = false
     private val stallCheck = Any()
+    // Reopening the stream is for a server that restarted. A stream that
+    // stops again at the same moment is something else (a file that ends
+    // before its stated length, a part that can't be read): see stuckAt().
+    private var retryPosMs = -1L
+    private var retryCount = 0
+    private var lastReconnectAt = 0L
+    // Counted for the log of the sitting.
+    private var rebuffers = 0
+    private var reconnects = 0
+    private var bufferingSince = 0L
     private var cookie = ""
     private var itemId = 0L
     private var fileId = 0L
@@ -235,6 +245,7 @@ class PlayerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PlayerLog.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_player)
 
@@ -465,7 +476,7 @@ class PlayerActivity : Activity() {
         } else {
             VlcEngine(this, opts)
         }
-        android.util.Log.i(TAG, "engine: ${player.name}")
+        note("engine ${player.name}, app ${BuildConfig.VERSION_NAME}")
         player.attach(videoLayout)
         player.listener = events
         subPos = SubtitlePosition.load(this)
@@ -477,6 +488,7 @@ class PlayerActivity : Activity() {
      * rebuilds the player and carries on from the same moment and tracks.
      */
     private fun restartPlayer() {
+        note("rebuilding the player (subtitle style or files changed)")
         val at = timeMs
         val audio = player.audioTrack
         val spu = player.spuTrack
@@ -675,6 +687,7 @@ class PlayerActivity : Activity() {
     private fun onEvent(type: Ev, value: Long = 0L, buffering: Float = 0f) {
         when (type) {
             Ev.PLAYING -> {
+                if (!playing && !calibrating) note("playing")
                 playing = true
                 started = true
                 overviewText.visibility = View.GONE
@@ -694,6 +707,7 @@ class PlayerActivity : Activity() {
                 startPaceWatch()
             }
             Ev.PAUSED -> {
+                if (playing && !calibrating) note("paused")
                 playing = false
                 if (modeHold) return // our own pause for a refresh-rate change
                 // Apple TV style: pausing brings up what you're watching.
@@ -703,7 +717,17 @@ class PlayerActivity : Activity() {
                 if (!upNextVisible && !calibrating && !syncMode && !subMoveMode) setControls(true)
             }
             Ev.BUFFERING -> {
-                bufferingNow = buffering < 100f
+                val now = buffering < 100f
+                if (now != bufferingNow && started && !calibrating) {
+                    if (now) {
+                        rebuffers++
+                        bufferingSince = SystemClock.uptimeMillis()
+                        note("buffering")
+                    } else {
+                        note("buffered after ${SystemClock.uptimeMillis() - bufferingSince} ms")
+                    }
+                }
+                bufferingNow = now
                 spinner.visibility = if (buffering < 100f || reconnecting) View.VISIBLE else View.GONE
                 ui.removeCallbacksAndMessages(stallCheck)
                 if (buffering < 100f && started && !calibrating && !finished) {
@@ -743,8 +767,20 @@ class PlayerActivity : Activity() {
                 calibrating -> ui.post { if (!finished) load(mediaUrl, 0) }
                 // The stream stopped well before the end: the server went away
                 // (an update restarts it), not the film ending.
-                started && lengthMs > 0 && timeMs < lengthMs - 60_000 -> reconnect()
-                else -> onEnd()
+                started && lengthMs > 0 && timeMs < lengthMs - 60_000 -> {
+                    note("stream ended early")
+                    when {
+                        !stuckAt(timeMs) -> reconnect("ended early")
+                        // It keeps ending here: this is where the file really
+                        // stops. Late on, that is the end of the film.
+                        timeMs >= lengthMs * 8 / 10 -> onEnd()
+                        else -> showStreamError()
+                    }
+                }
+                else -> {
+                    note("stream ended")
+                    onEnd()
+                }
             }
             Ev.ERROR -> {
                 if (!started && !finished && !vlcFallback && player is ExoEngine) {
@@ -759,16 +795,46 @@ class PlayerActivity : Activity() {
                     load(mediaUrl, at)
                     return
                 }
+                note("player error")
                 if (started && !calibrating && !finished) {
-                    reconnect()
-                    return
+                    if (!stuckAt(timeMs)) {
+                        reconnect("error")
+                        return
+                    }
+                    // The same error at the same moment each time. In the
+                    // closing minutes, call it the end rather than loop.
+                    if (lengthMs > 0 && timeMs >= lengthMs - 120_000) {
+                        onEnd()
+                        return
+                    }
                 }
-                spinner.visibility = View.GONE
-                errorText.text = getString(R.string.player_error)
-                errorText.visibility = View.VISIBLE
-                setControls(true)
+                showStreamError()
             }
         }
+    }
+
+    private fun showStreamError() {
+        spinner.visibility = View.GONE
+        errorText.text = getString(R.string.player_error)
+        errorText.visibility = View.VISIBLE
+        setControls(true)
+    }
+
+    /** One line in the device's player log (see PlayerLog), with where the film is. */
+    private fun note(what: String) {
+        PlayerLog.add("item $itemId ${fmt(timeMs)}/${fmt(lengthMs)}: $what")
+    }
+
+    /**
+     * True once the stream has stopped three times running within a few
+     * seconds of [pos]. Reopening it again would only show the spinner, play
+     * a moment and stop again, for ever.
+     */
+    private fun stuckAt(pos: Long): Boolean {
+        retryCount = if (retryPosMs >= 0 && Math.abs(pos - retryPosMs) < 20_000) retryCount + 1 else 1
+        retryPosMs = pos
+        if (retryCount > 2) note("stopped here $retryCount times: not reopening again")
+        return retryCount > 2
     }
 
     // ---- controls ----
@@ -1848,6 +1914,7 @@ class PlayerActivity : Activity() {
 
     private fun showUpNext() {
         val n = next ?: return
+        note("up next card for item ${n.id}")
         upNextVisible = true
         handledNext = true
         askingStillWatching = autoPlays >= STILL_WATCHING_AFTER
@@ -1910,8 +1977,8 @@ class PlayerActivity : Activity() {
     // Its restart takes a couple of seconds; when the stream drops, wait for
     // it to come back and carry on from the same spot and tracks.
 
-    private fun fetchBoot(): String? = try {
-        val r = Http.request("$server/api/status", timeoutMs = 4_000)
+    private fun fetchBoot(timeoutMs: Int = 4_000): String? = try {
+        val r = Http.request("$server/api/status", timeoutMs = timeoutMs)
         if (r.code == 200) Regex("\"boot\":\"([^\"]*)\"").find(r.body)?.groupValues?.get(1) ?: "" else null
     } catch (_: Exception) {
         null
@@ -1922,20 +1989,38 @@ class PlayerActivity : Activity() {
         io.execute { fetchBoot()?.let { b -> ui.post { if (bootId.isEmpty()) bootId = b } } }
     }
 
-    /** Buffering for a while mid-film: reconnect only if the server restarted or is down. */
-    private fun checkStall() {
+    /**
+     * Buffering for a while mid-film: reconnect only if the server restarted
+     * or is down. A busy server can be slow to answer while the stream is
+     * merely catching up, so one missed answer isn't "down": ask a second
+     * time, with longer to reply, and leave a stream alone that was reopened
+     * a moment ago or has started moving again.
+     */
+    private fun checkStall(second: Boolean = false) {
         if (reconnecting || finished || server.isEmpty()) return
         io.execute {
-            val b = fetchBoot()
+            val b = fetchBoot(if (second) 10_000 else 4_000)
             ui.post {
-                if (!reconnecting && !finished && (b == null || (bootId.isNotEmpty() && b != bootId))) reconnect()
+                if (reconnecting || finished || !bufferingNow) return@post
+                val restarted = b != null && bootId.isNotEmpty() && b != bootId
+                val recently = lastReconnectAt > 0 && SystemClock.uptimeMillis() - lastReconnectAt < 60_000
+                when {
+                    restarted -> reconnect("server restarted")
+                    b != null -> note("still buffering; the server is up, waiting")
+                    recently -> note("still buffering; reopened under a minute ago, waiting")
+                    second -> reconnect("server not answering")
+                    else -> ui.postAtTime({ checkStall(second = true) }, stallCheck, SystemClock.uptimeMillis() + 4_000)
+                }
             }
         }
     }
 
-    private fun reconnect() {
+    private fun reconnect(why: String) {
         if (reconnecting || finished || server.isEmpty()) return
         reconnecting = true
+        reconnects++
+        lastReconnectAt = SystemClock.uptimeMillis()
+        note("reopening the stream: $why")
         val at = timeMs
         val tracks = Pair(player.audioTrack, player.spuTrack)
         ui.removeCallbacksAndMessages(stallCheck)
@@ -2031,6 +2116,10 @@ class PlayerActivity : Activity() {
                 upNextDismissed = false
                 modeSwitched = false
                 lastReport = 0L
+                retryPosMs = -1L
+                retryCount = 0
+                paceFixes = 0
+                note("next episode: item ${n.id}")
                 markers = parseMarkers(m)
                 val pf = p.optJSONObject("file")
                 val dur = pf?.optDouble("duration", 0.0)?.takeIf { it > 0 } ?: file.optDouble("duration", 0.0)
@@ -2055,6 +2144,7 @@ class PlayerActivity : Activity() {
     private var paceWallMs = 0L
     private var paceMediaMs = 0L
     private var lastPaceFix = 0L
+    private var paceFixes = 0
 
     /**
      * Now and then libVLC's clock falls behind real time mid-film: the picture
@@ -2088,8 +2178,12 @@ class PlayerActivity : Activity() {
                 paceMediaMs = at
             } else if (wall >= PACE_WINDOW_MS) {
                 val speed = media.toFloat() / wall
-                if (speed < PACE_SLOW && now - lastPaceFix > PACE_COOLDOWN_MS) {
+                if (speed < PACE_SLOW && now - lastPaceFix > PACE_COOLDOWN_MS && paceFixes < PACE_MAX_FIXES) {
+                    // The seek shows as a short pause and spinner. If a few of
+                    // them haven't cured it in this film, more won't either.
                     lastPaceFix = now
+                    paceFixes++
+                    note(String.format(Locale.US, "slow motion %.2fx: seeking to restart the clock (%d of %d)", speed, paceFixes, PACE_MAX_FIXES))
                     logSlowMotion(speed, wall, at)
                     player.setTime(at)
                     paceWallMs = 0L
@@ -2801,6 +2895,8 @@ class PlayerActivity : Activity() {
             .put("note", reportNote)
             .put("started", started)
             .put("stalled", timeStalled)
+            .put("rebuffers", rebuffers)
+            .put("reconnects", reconnects)
             .put("lengthMs", lengthMs)
             .put("timeMs", timeMs)
         // Name the item the page started, so it closes its player page. Once
@@ -2813,7 +2909,7 @@ class PlayerActivity : Activity() {
             .put("duration", lengthMs / 1000.0)
             .put("ended", ended && !handledNext)
             .put("stats", stats)
-        android.util.Log.i(TAG, "closed item $itemId at ${fmt(position)} of ${fmt(lengthMs)}, ended=$ended, reports ok=$reportsOk failed=$reportsFailed skipped=$reportsSkipped $reportNote")
+        note("closed at ${fmt(position)}, ended=$ended, rebuffers=$rebuffers reconnects=$reconnects, reports ok=$reportsOk failed=$reportsFailed skipped=$reportsSkipped $reportNote")
         return Intent().putExtra(EXTRA_RESULT, result.toString())
     }
 
@@ -2858,6 +2954,7 @@ class PlayerActivity : Activity() {
      */
     override fun onPause() {
         if (::player.isInitialized) {
+            if (!isFinishing) note("covered by something else: pausing")
             if (isFinishing) player.stop() else if (player.isPlaying) player.pause()
         }
         super.onPause()
@@ -2910,6 +3007,7 @@ class PlayerActivity : Activity() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
             .setOnAudioFocusChangeListener { change ->
                 if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    note("another app took the sound ($change): pausing")
                     if (::player.isInitialized && player.isPlaying) player.pause()
                 }
             }
@@ -2983,6 +3081,7 @@ class PlayerActivity : Activity() {
         private const val PACE_WINDOW_MS = 8_000L
         private const val PACE_SLOW = 0.85f
         private const val PACE_COOLDOWN_MS = 30_000L
+        private const val PACE_MAX_FIXES = 3
 
         /** The picture lag at a refresh rate: see displayLagMs. */
         fun lagForRate(hz: Float): Int =
