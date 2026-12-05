@@ -61,6 +61,7 @@ type Server struct {
 	plexArtInflight map[string]*artFetch
 
 	smart      smartCache
+	finished   finishedOnce
 	nowPlaying *nowPlaying
 	directory  *directory
 	files      fileStats

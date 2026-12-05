@@ -1080,10 +1080,26 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 			watched = MAX(watch_state.watched, excluded.watched),
 			updated_at = excluded.updated_at, played_at = excluded.played_at`,
 		uid, id, pos, body.Duration, watched, boolInt(watched), now, now)
-	if err == nil && watched {
+	// What follows from finishing a title is done once, at the report that
+	// crosses the line. Players keep reporting every 10 seconds through the
+	// credits, and repeating the history check, the watchlist clean-up (a
+	// delete that looks at every episode of every listed show) and the Home
+	// rebuild for each of them kept the database's one writer busy for the
+	// last minutes of everything watched: reports timed out and the stream
+	// itself stalled near the end (Fire TV Cube, 4-5 Dec 2026).
+	if !watched {
+		s.finished.clear(uid, id)
+	}
+	if err == nil && watched && s.finished.first(uid, id) {
 		err = db.RecordPlay(ctx, s.db.W, uid, id, db.Now(), body.Duration, "plexodus")
-		s.pruneWatchlist(ctx, uid)
 		s.forgetHome(uid)
+		// Off the request: the player doesn't wait for the watchlist.
+		go func() {
+			ctx, cancel := context.WithTimeout(s.baseCtx, time.Minute)
+			defer cancel()
+			s.pruneWatchlist(ctx, uid)
+			s.forgetHome(uid)
+		}()
 	}
 	if took := time.Since(began); err != nil || took > 3*time.Second {
 		log.Printf("progress: item %d at %.0f of %.0f s for user %d: took %s, error: %v", id, body.Position, body.Duration, uid, took.Round(time.Millisecond), err)
