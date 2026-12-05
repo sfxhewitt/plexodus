@@ -1092,14 +1092,8 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && watched && s.finished.first(uid, id) {
 		err = db.RecordPlay(ctx, s.db.W, uid, id, db.Now(), body.Duration, "plexodus")
+		s.pruneWatchlist(ctx, uid)
 		s.forgetHome(uid)
-		// Off the request: the player doesn't wait for the watchlist.
-		go func() {
-			ctx, cancel := context.WithTimeout(s.baseCtx, time.Minute)
-			defer cancel()
-			s.pruneWatchlist(ctx, uid)
-			s.forgetHome(uid)
-		}()
 	}
 	if took := time.Since(began); err != nil || took > 3*time.Second {
 		log.Printf("progress: item %d at %.0f of %.0f s for user %d: took %s, error: %v", id, body.Position, body.Duration, uid, took.Round(time.Millisecond), err)
