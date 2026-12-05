@@ -678,6 +678,7 @@ class PlayerActivity : Activity() {
         override fun onEnded() = onEvent(Ev.END)
         override fun onError(message: String) {
             android.util.Log.w(TAG, "${player.name}: $message")
+            note("${player.name} error: $message")
             onEvent(Ev.ERROR)
         }
     }
@@ -795,7 +796,6 @@ class PlayerActivity : Activity() {
                     load(mediaUrl, at)
                     return
                 }
-                note("player error")
                 if (started && !calibrating && !finished) {
                     if (!stuckAt(timeMs)) {
                         reconnect("error")

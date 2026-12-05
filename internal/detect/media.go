@@ -130,7 +130,12 @@ func Extract(ctx context.Context, ffmpeg, path string, start, length float64) ([
 		args = append(args, "-t", strconv.FormatFloat(length, 'f', 2, 64))
 	}
 	args = append(args, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "1", "-ar", strconv.Itoa(SampleRate), "-f", "s16le", "-")
+	// Lowest priority: this reads whole episodes from the same disk and
+	// mount that someone is watching from.
 	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	if nice, err := exec.LookPath("nice"); err == nil {
+		cmd = exec.CommandContext(ctx, nice, append([]string{"-n", "19", ffmpeg}, args...)...)
+	}
 	fp := NewFingerprinter()
 	cmd.Stdout = fp
 	var stderr strings.Builder

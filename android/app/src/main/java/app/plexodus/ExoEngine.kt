@@ -219,7 +219,11 @@ class ExoEngine(
 
             override fun onPlayerError(error: PlaybackException) {
                 android.util.Log.w("Plexodus", "ExoPlayer error ${error.errorCodeName}", error)
-                listener?.onError(error.errorCodeName)
+                // The cause says what really went wrong (a read timing out, the
+                // connection closing early, a bad part of the file).
+                val cause = generateSequence(error.cause) { it.cause }.take(3)
+                    .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message ?: ""}".take(160) }
+                listener?.onError("${error.errorCodeName} $cause".trim())
             }
         })
         player.addAnalyticsListener(object : AnalyticsListener {
