@@ -12,6 +12,7 @@ import (
 	"github.com/sfxhewitt/plexodus/internal/auth"
 	"github.com/sfxhewitt/plexodus/internal/config"
 	"github.com/sfxhewitt/plexodus/internal/db"
+	"github.com/sfxhewitt/plexodus/internal/plex"
 )
 
 // testServer is a Server over a fresh database with one admin user, two
@@ -31,6 +32,7 @@ func testServerAt(t *testing.T, path string) (*Server, auth.User) {
 	t.Cleanup(func() { d.Close() })
 	ctx := context.Background()
 	s := &Server{db: d, auth: auth.New(d), baseCtx: ctx, cfg: &config.Config{}}
+	s.plexSync = plex.NewSyncer(d, s.plexClient, nil)
 	u, err := s.auth.CreateUser(ctx, "daniel", "password123", true)
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ package plex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -59,11 +60,23 @@ func (c *Client) getRaw(ctx context.Context, path, rawQuery string, out any) err
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == 401 {
+		return fmt.Errorf("plex %s: %s: %w", path, resp.Status, ErrUnauthorized)
+	}
 	if resp.StatusCode != 200 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
 		return fmt.Errorf("plex %s: %s %s", path, resp.Status, strings.TrimSpace(string(body)))
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// ErrUnauthorized is the Plex server refusing the token it was sent.
+var ErrUnauthorized = errors.New("the Plex server refused the token")
+
+// WithToken is the same Plex server asked as somebody else: a friend's
+// token gets that friend's own watch state back.
+func (c *Client) WithToken(token string) *Client {
+	return &Client{base: c.base, token: strings.TrimSpace(token), http: c.http}
 }
 
 // Image fetches an image through Plex's photo transcoder at the given width.

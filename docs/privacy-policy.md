@@ -30,6 +30,11 @@ owner.
 asks plex.tv for a sign-in code, and plex.tv tells the app which servers your
 Plex account can use. Plex's own privacy policy applies to that sign-in. The
 app keeps only the server address you pick and the sign-in to that server.
+The server you sign in to keeps your Plex sign-in so that it can copy what you
+have watched on its owner's Plex server, where you stopped, and your Plex
+Watchlist into your own account there. It uses the sign-in only to read those
+from Plex, never changes anything in Plex, and drops it when the owner stops
+sharing with you. The owner can turn this off.
 
 **Trailers.** Some screens can play film trailers, which are loaded from
 YouTube (youtube-nocookie.com) inside the app. YouTube's privacy policy

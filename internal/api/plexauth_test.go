@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -114,6 +115,19 @@ func TestSignInWithPlex(t *testing.T) {
 		t.Fatalf("friend: %d %s", code, body)
 	}
 	samID := u.ID
+	// Their Plex sign-in is kept for their own watch history, and nobody
+	// else's is (the owner's history comes through the server's token).
+	savedToken := func(id int64) string {
+		var tok sql.NullString
+		s.db.R.QueryRow(`SELECT token FROM plex_friends WHERE user_id = ?`, id).Scan(&tok)
+		return tok.String
+	}
+	if savedToken(samID) != "friend-token" || savedToken(admin.ID) != "" {
+		t.Fatalf("saved sign-ins: friend %q, owner %q", savedToken(samID), savedToken(admin.ID))
+	}
+	if strings.Contains(body, "friend-token") {
+		t.Fatalf("sign-in reply carries the Plex token: %s", body)
+	}
 	// Signing in again reuses the account.
 	if _, u, _ = signIn("friend-token"); u.ID != samID {
 		t.Fatalf("second sign-in made a new account: %d vs %d", u.ID, samID)
@@ -177,6 +191,9 @@ func TestSignInWithPlex(t *testing.T) {
 	s.refreshPlexFriends(ctx)
 	if _, ok := s.auth.Lookup(ctx, tok); ok {
 		t.Fatal("unshared friend still signed in")
+	}
+	if savedToken(samID) != "" {
+		t.Fatal("unshared friend's Plex sign-in was kept")
 	}
 
 	// Turning it off.

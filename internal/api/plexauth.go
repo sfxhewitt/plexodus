@@ -147,6 +147,10 @@ func (s *Server) plexSignIn(ctx context.Context, token string) (int64, error) {
 		}
 		log.Printf("plex sign-in: created an account for Plex friend %s", me.Name())
 	}
+	// Their own Plex history follows them here (see plex/friends.go).
+	if err := s.plexSync.SetFriendToken(ctx, id, token); err != nil {
+		log.Printf("plex sign-in: couldn't save %s's sign-in for their watch history: %v", me.Name(), err)
+	}
 	if s.auth.AccessCustom(ctx, id) {
 		// An admin chose this friend's libraries in Plexodus.
 		return id, nil
@@ -443,6 +447,7 @@ func (s *Server) refreshPlexFriends(ctx context.Context) {
 		if !ok {
 			if err := s.auth.SetAccess(ctx, userID, false, nil); err == nil {
 				s.auth.EndSessions(ctx, userID)
+				s.plexSync.ForgetFriendToken(ctx, userID)
 				log.Printf("plex friends: user %d is no longer shared in Plex; signed out", userID)
 			}
 			continue

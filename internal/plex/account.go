@@ -128,11 +128,14 @@ type Connection struct {
 }
 
 type Resource struct {
-	Name             string       `json:"name"`
-	ClientIdentifier string       `json:"clientIdentifier"`
-	Provides         string       `json:"provides"`
-	Owned            bool         `json:"owned"`
-	Connections      []Connection `json:"connections"`
+	Name             string `json:"name"`
+	ClientIdentifier string `json:"clientIdentifier"`
+	Provides         string `json:"provides"`
+	Owned            bool   `json:"owned"`
+	// AccessToken is what the account uses on this server: for a shared
+	// server it is not the account's own plex.tv token.
+	AccessToken string       `json:"accessToken"`
+	Connections []Connection `json:"connections"`
 }
 
 // Resources lists the servers and devices the token's account can reach,
