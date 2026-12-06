@@ -548,6 +548,17 @@ export interface PlexSyncStatus {
       error?: string;
     };
   };
+  /** Friends who sign in with Plex get their own Plex history copied too. */
+  friendsEnabled: boolean;
+  friends?: {
+    name: string;
+    /** Their sign-in is saved, so resume points and their Plex Watchlist come too. */
+    full: boolean;
+    syncedAt?: number;
+    plays: number;
+    error?: string;
+    watchlist?: { onPlex: number; copied: number; error?: string };
+  }[];
 }
 
 export interface PlexStatus {

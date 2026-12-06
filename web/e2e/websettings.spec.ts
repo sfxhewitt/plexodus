@@ -18,7 +18,11 @@ async function adminApi(page: import("@playwright/test").Page) {
   const plex = {
     url: "http://127.0.0.1:32400", tokenSet: true, tokenFromEnv: false, pathMap: "",
     status: { running: false, phase: "", section: "", items: 0, files: 0, watched: 0, markers: 0, finished: "0001-01-01T00:00:00Z" },
-    sync: { enabled: true, intervalMinutes: 5, running: false, lastRun: new Date().toISOString(), lastOk: new Date().toISOString(), tookMs: 800, checked: 3, updated: 1, extras: {} },
+    sync: { enabled: true, intervalMinutes: 5, running: false, lastRun: new Date().toISOString(), lastOk: new Date().toISOString(), tookMs: 800, checked: 3, updated: 1, extras: {}, friendsEnabled: true,
+      friends: [
+        { name: "sam", full: true, syncedAt: Math.floor(Date.now() / 1000) - 120, plays: 214, watchlist: { onPlex: 12, copied: 9 } },
+        { name: "kim", full: false, syncedAt: Math.floor(Date.now() / 1000) - 120, plays: 37 },
+      ] },
     signIn: { enabled: false, publish: false, publicUrl: "", seenUrl: "http://localhost:5180", published: "", status: { url: "", ok: true, at: "" } },
   };
   const users = [
@@ -44,6 +48,7 @@ async function adminApi(page: import("@playwright/test").Page) {
       if (typeof b.syncEnabled === "boolean") plex.sync.enabled = b.syncEnabled;
       if (typeof b.syncIntervalMinutes === "number") plex.sync.intervalMinutes = b.syncIntervalMinutes;
       if (typeof b.signInEnabled === "boolean") plex.signIn.enabled = b.signInEnabled;
+      if (typeof b.friendsSync === "boolean") plex.sync.friendsEnabled = b.friendsSync;
     }
     return r.fulfill({ json: plex });
   });
@@ -88,6 +93,13 @@ test("computer: categories down the left, one shown at a time, and settings save
   }
   await page.locator(".settings-section").filter({ hasText: "Watch status from Plex" }).locator("select").selectOption("30");
   await expect.poll(() => puts.at(-1)).toEqual({ path: "/api/plex", body: { syncIntervalMinutes: 30 } });
+  // Friends who sign in with Plex: who is copied, and how fully.
+  const watch = page.locator(".settings-section").filter({ hasText: "Watch status from Plex" });
+  await expect(watch.getByText("214 plays copied")).toBeVisible();
+  await expect(watch.getByText("Plex Watchlist (9 of 12 in your library)")).toBeVisible();
+  await expect(watch.getByText("watched status and history only until they next sign in with Plex")).toBeVisible();
+  await watch.getByRole("checkbox", { name: /Friends get their own Plex history/ }).click();
+  await expect.poll(() => puts.at(-1)).toEqual({ path: "/api/plex", body: { friendsSync: false } });
   await page.getByText("Allow Sign in with Plex").click();
   await expect.poll(() => puts.at(-1)).toEqual({ path: "/api/plex", body: { signInEnabled: true } });
   await page.screenshot({ path: info.outputPath("web-02-plex.png") });

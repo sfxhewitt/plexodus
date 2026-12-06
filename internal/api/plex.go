@@ -68,6 +68,7 @@ func (s *Server) handlePlexPut(w http.ResponseWriter, r *http.Request) {
 		PathMap *string `json:"pathMap"`
 		Sync    *bool   `json:"syncEnabled"`
 		Every   *int    `json:"syncIntervalMinutes"`
+		Friends *bool   `json:"friendsSync"`
 		SignIn  *bool   `json:"signInEnabled"`
 		Publish *bool   `json:"publish"`
 		Public  *string `json:"publicUrl"`
@@ -106,6 +107,15 @@ func (s *Server) handlePlexPut(w http.ResponseWriter, r *http.Request) {
 			return "on"
 		}
 		return "off"
+	}
+	if body.Friends != nil {
+		if err := s.plexSync.SetFriendsEnabled(r.Context(), *body.Friends); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if *body.Friends {
+			s.plexSync.Kick()
+		}
 	}
 	if body.SignIn != nil {
 		s.db.SetSetting(r.Context(), "plex_signin", onOff(*body.SignIn))

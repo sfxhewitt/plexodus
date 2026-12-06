@@ -32,6 +32,27 @@ type HistoryEntry struct {
 // History pages through play history newest first, stopping at the first
 // entry older than since.
 func (c *Client) History(ctx context.Context, since int64, fn func([]HistoryEntry) error) error {
+	return c.history(ctx, since, 0, fn)
+}
+
+// HistoryOf is History for one of the server's accounts (a friend).
+func (c *Client) HistoryOf(ctx context.Context, accountID, since int64, fn func([]HistoryEntry) error) error {
+	return c.history(ctx, since, accountID, func(page []HistoryEntry) error {
+		// Don't rely on the server honouring the filter.
+		keep := page[:0]
+		for _, h := range page {
+			if h.AccountID == accountID {
+				keep = append(keep, h)
+			}
+		}
+		if len(keep) == 0 {
+			return nil
+		}
+		return fn(keep)
+	})
+}
+
+func (c *Client) history(ctx context.Context, since, accountID int64, fn func([]HistoryEntry) error) error {
 	const size = 200
 	for start := 0; ; start += size {
 		var out struct {
@@ -46,6 +67,9 @@ func (c *Client) History(ctx context.Context, since int64, fn func([]HistoryEntr
 		}
 		// The viewedAt filter is an optimisation only; the loop also stops
 		// on its own once entries get older than since.
+		if accountID != 0 {
+			q.Set("accountID", strconv.FormatInt(accountID, 10))
+		}
 		raw := q.Encode() + "&viewedAt>=" + strconv.FormatInt(since, 10)
 		if err := c.getRaw(ctx, "/status/sessions/history/all", raw, &out); err != nil {
 			return err
@@ -110,6 +134,9 @@ type SyncStatus struct {
 	// six hours) run on their own, so they never hold up the watch sync or
 	// make it look busy.
 	Extras ExtrasStatus `json:"extras"`
+	// Friends who sign in with Plex get their own Plex history too.
+	FriendsEnabled bool           `json:"friendsEnabled"`
+	Friends        []FriendStatus `json:"friends,omitempty"`
 }
 
 // ExtrasStatus is the state of the background copies of markers,
@@ -139,6 +166,7 @@ type Syncer struct {
 	client     func(context.Context) (*Client, PathMap)
 	busy       func() bool // true while an import runs
 	kick       chan struct{}
+	friendKick chan struct{}
 	reschedule chan struct{}
 
 	mu          sync.Mutex
@@ -160,10 +188,17 @@ type Syncer struct {
 	// added to a user's watchlist, or finished ones taken off it.
 	WatchlistChanged func(uid int64)
 	watchlistNow     bool // a sync was asked for by hand: copy the Watchlist now
+
+	// Friends' own Plex history, copied into their accounts (see friends.go).
+	friendsRunning bool
+	friendsNow     bool // asked for by hand or by a sign-in: copy watchlists now too
+	machineID      string
+	accounts       map[int64]string // the Plex server's accounts: id -> name
+	accountsAt     time.Time
 }
 
 func NewSyncer(d *db.DB, client func(context.Context) (*Client, PathMap), busy func() bool) *Syncer {
-	return &Syncer{db: d, client: client, busy: busy, kick: make(chan struct{}, 1), reschedule: make(chan struct{}, 1)}
+	return &Syncer{db: d, client: client, busy: busy, kick: make(chan struct{}, 1), friendKick: make(chan struct{}, 1), reschedule: make(chan struct{}, 1)}
 }
 
 // Enabled reports whether sync is switched on (the default).
@@ -215,6 +250,8 @@ func (s *Syncer) Status(ctx context.Context) SyncStatus {
 		st.Extras.CollectionsAt = time.Unix(t, 0)
 	}
 	st.Extras.Watchlist = s.WatchlistStatus(ctx)
+	st.FriendsEnabled = s.FriendsEnabled(ctx)
+	st.Friends = s.FriendsStatus(ctx)
 	return st
 }
 
@@ -223,6 +260,7 @@ func (s *Syncer) Kick() bool {
 	s.mu.Lock()
 	running := s.status.Running
 	s.watchlistNow = true
+	s.friendsNow = true
 	s.mu.Unlock()
 	if running {
 		return false
@@ -255,6 +293,11 @@ func (s *Syncer) Run(ctx context.Context) {
 			stop()
 			t.Reset(s.Interval(ctx))
 			continue
+		case <-s.friendKick:
+			// A friend just signed in with Plex: bring their history over
+			// now, without waiting for (or moving) the regular check.
+			s.startFriends(ctx)
+			continue
 		case <-t.C:
 		case <-s.kick:
 			manual = true
@@ -263,6 +306,7 @@ func (s *Syncer) Run(ctx context.Context) {
 		if manual || s.Enabled(ctx) {
 			if s.once(ctx) {
 				s.startExtras(ctx)
+				s.startFriends(ctx)
 			}
 		}
 		t.Reset(s.Interval(ctx))

@@ -417,12 +417,56 @@ function PlexSync() {
           {ex?.error && <span className="err-inline"> · last attempt failed: {ex.error} (retrying within the hour)</span>}
         </div>
         {ex?.watchlist && <PlexWatchlistLine wl={ex.watchlist} />}
+        <PlexFriends sync={sync} onToggle={async (on) => setData(await api.put<PlexT>("/api/plex", { friendsSync: on }))} />
         {error && <div className="err">{error}</div>}
         <div className="form-actions">
           <button className="btn glass" onClick={run} disabled={busy || data.status.running}>Sync from Plex now</button>
         </div>
       </div>
     </section>
+  );
+}
+
+/** Friends who sign in with Plex: their own Plex history, copied into their accounts. */
+function PlexFriends({ sync, onToggle }: { sync?: PlexT["sync"]; onToggle: (on: boolean) => void }) {
+  if (!sync) return null;
+  const friends = sync.friends ?? [];
+  return (
+    <>
+      <label className="check">
+        <input type="checkbox" checked={!!sync.friendsEnabled} onChange={(e) => onToggle(e.target.checked)} />
+        <span>
+          <b>Friends get their own Plex history</b>
+          <span className="muted small" style={{ display: "block" }}>
+            Anyone who signs in with Plex has what they've watched on your Plex server marked as watched in their own account here, and listed in their History.
+            Once they've signed in with Plex since this was added, where they stopped part-way through and their Plex Watchlist come over too.
+            Their plays never touch your account, and nothing is written to Plex. For those two extras this server keeps each friend's Plex sign-in; turning this off deletes them.
+          </span>
+        </span>
+      </label>
+      {sync.friendsEnabled && (
+        <div className="muted small">
+          {friends.length === 0 ? "Nobody has signed in with Plex yet." : (
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {friends.map((f) => (
+                <li key={f.name}>
+                  <b>{f.name}</b>: {f.syncedAt ? (
+                    <>
+                      {f.plays.toLocaleString()} {f.plays === 1 ? "play" : "plays"} copied, checked {ago(f.syncedAt)}
+                      {f.full
+                        ? <>; resume points{f.watchlist && !f.watchlist.error ? ` and Plex Watchlist (${f.watchlist.copied.toLocaleString()} of ${f.watchlist.onPlex.toLocaleString()} in your library)` : ""} too</>
+                        : <>; watched status and history only until they next sign in with Plex</>}
+                    </>
+                  ) : "first copy runs with the next check"}
+                  {f.error && <span className="err-inline"> · {f.error}</span>}
+                  {f.watchlist?.error && <span className="err-inline"> · Plex Watchlist: {f.watchlist.error}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 

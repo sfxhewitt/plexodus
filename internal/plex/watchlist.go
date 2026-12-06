@@ -223,13 +223,20 @@ func (r watchRow) label() string {
 }
 
 func (s *Syncer) copyWatchlist(ctx context.Context, c *Client, pm PathMap) (WatchlistStatus, error) {
-	var st WatchlistStatus
 	uid, err := s.syncUser(ctx)
 	if err != nil {
-		return st, err
+		return WatchlistStatus{}, err
 	}
+	return s.copyWatchlistFor(ctx, c, pm, uid, c.token)
+}
+
+// copyWatchlistFor copies the Plex Watchlist of the plex.tv account token
+// belongs to into uid's watchlist. c is the server owner's client: it is
+// only asked which library titles match.
+func (s *Syncer) copyWatchlistFor(ctx context.Context, c *Client, pm PathMap, uid int64, token string) (WatchlistStatus, error) {
+	var st WatchlistStatus
 	acct := s.Account(ctx)
-	list, err := acct.Watchlist(ctx, c.token)
+	list, err := acct.Watchlist(ctx, token)
 	if err != nil {
 		return st, err
 	}
@@ -286,7 +293,7 @@ func (s *Syncer) copyWatchlist(ctx context.Context, c *Client, pm PathMap) (Watc
 		if ctx.Err() != nil {
 			return st, ctx.Err()
 		}
-		id, err := s.matchWatch(ctx, c, acct, pm, uid, &r, now)
+		id, err := s.matchWatch(ctx, c, acct, pm, uid, token, &r, now)
 		if err != nil {
 			if errors.Is(err, ErrBadToken) {
 				return st, err
@@ -348,7 +355,7 @@ func (s *Syncer) copyWatchlist(ctx context.Context, c *Client, pm PathMap) (Watc
 // matchWatch finds the library title for one Watchlist entry, or 0. It
 // looks in the Plexodus database first; the Plex server (and plex.tv, for
 // the entry's TMDB and IMDb ids) is only asked once a day per title.
-func (s *Syncer) matchWatch(ctx context.Context, c *Client, acct Account, pm PathMap, uid int64, r *watchRow, now int64) (int64, error) {
+func (s *Syncer) matchWatch(ctx context.Context, c *Client, acct Account, pm PathMap, uid int64, token string, r *watchRow, now int64) (int64, error) {
 	if id := s.watchLocal(ctx, r, false); id != 0 {
 		return id, nil
 	}
@@ -387,7 +394,7 @@ func (s *Syncer) matchWatch(ctx context.Context, c *Client, acct Account, pm Pat
 		}
 	}
 	if id == 0 && !r.ids.Valid {
-		ids, err := acct.DiscoverIDs(ctx, c.token, r.key)
+		ids, err := acct.DiscoverIDs(ctx, token, r.key)
 		if err != nil {
 			if errors.Is(err, ErrBadToken) {
 				return 0, err

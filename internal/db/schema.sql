@@ -247,6 +247,24 @@ CREATE TABLE IF NOT EXISTS plex_watchlist (
     PRIMARY KEY (user_id, plex_key)
 );
 
+-- Friends who sign in with Plex: their own Plex history is copied into
+-- their account. token is the plex.tv token they signed in with (kept so
+-- their resume points and Plex Watchlist can be read; never sent to an app),
+-- access_token the one plex.tv gives that account for this Plex server.
+CREATE TABLE IF NOT EXISTS plex_friends (
+    user_id        INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token          TEXT,
+    access_token   TEXT,
+    access_at      INTEGER NOT NULL DEFAULT 0,
+    backfilled     INTEGER NOT NULL DEFAULT 0,  -- 1 once their whole history was copied
+    deck_at        INTEGER NOT NULL DEFAULT 0,  -- when their resume points were last read
+    watchlist_next INTEGER NOT NULL DEFAULT 0,  -- when their Plex Watchlist is next due
+    plays          INTEGER NOT NULL DEFAULT 0,  -- plays copied so far
+    synced_at      INTEGER NOT NULL DEFAULT 0,
+    error          TEXT NOT NULL DEFAULT '',
+    watchlist      TEXT                         -- JSON: the last copy of their Plex Watchlist
+);
+
 -- "Remove from Continue Watching": the item (a film or episode) or show stays
 -- off the row until it's watched again after hidden_at.
 CREATE TABLE IF NOT EXISTS continue_hidden (
