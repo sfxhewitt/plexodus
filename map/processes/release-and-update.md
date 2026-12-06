@@ -23,8 +23,9 @@ Danny wanted fixes to land without SSHing into a seedbox. The cost is that `main
 
 1. CI jobs `server` (vet, test, binaries) and `android` (APKs) (`.github/workflows/build.yml:16`, `:89`); `tv-ui` runs alongside but isn't required.
 2. `release` needs `server` and `android`, push only (`build.yml:154`); uploads to `latest` (`build.yml:178`).
-3. Server: `plexodus-update.timer` every 2 minutes (`deploy/plexodus-update.timer:7`) runs `update.sh`: checksum compare (`deploy/update.sh:99`), install, restart (`:112`).
-4. Running server reports updater status in Settings → Updates (`internal/api/autoupdate.go:107`).
+3. The publish guard skips an older build unless every newer commit on `main` only touches `*.md` or `map/` (`build.yml:183`).
+4. Server: `plexodus-update.timer` every 2 minutes (`deploy/plexodus-update.timer:7`) runs `update.sh`: checksum compare (`deploy/update.sh:99`), then `install.sh` installs and restarts (`deploy/update.sh:148`).
+5. Running server reports updater status in Settings → Updates (`internal/api/autoupdate.go:107`).
 
 ## If you change this
 

@@ -2,7 +2,7 @@
 type: process
 status: verified
 verified: 2026-12-06 @ ed61339
-description: Hand a player a signed stream URL for direct play, or start an HLS remux (copy video, AAC audio) for browsers that can't decode the file; never transcode
+description: Hand a player a signed stream URL for direct play, or start an HLS remux (video copied, audio copied or converted to AAC) for browsers that can't decode the file; never transcode
 consumes: [../objects/library/media-file.md, ../objects/people/session.md]
 produces: [../objects/viewing/watch-state.md]
 ---
@@ -13,7 +13,7 @@ From pressing Play to bytes reaching a player.
 
 ## Input → Movement → Output
 
-A viewer asks to play a file. The server checks access, probes the file if it never has, and returns a signed stream URL plus what's needed to decide how to play it. The player either streams the original bytes with range requests, asks for an HLS remux, or hands the URL to VLC, Infuse or the Android native player.
+A viewer asks to play a file. The server checks access, probes the file if it never has, and returns a signed stream URL plus what's needed to decide how to play it. The player either streams the original bytes with range requests, asks for an HLS remux (audio copied unless the player asks for AAC, `internal/stream/stream.go:191`), or hands the URL to VLC, Infuse or the Android native player.
 
 ## Why this shape
 

@@ -33,7 +33,7 @@ The token stays the same when someone switches profile; only `profile_id` change
 
 ## If you change this
 
-- **Hits:** `requireUser` / `requireAdmin` (`internal/api/server.go:375`). The Android app passes the cookie to its native player (`PlayerActivity` `EXTRA_COOKIE`, `android/app/src/main/java/app/plexodus/PlayerActivity.kt:253`). LUMEN keeps a session per server.
+- **Hits:** `requireUser` / `requireAdmin` (`internal/api/server.go:375`). The Android app passes the cookie to its native player (`PlayerActivity` `EXTRA_COOKIE`, `android/app/src/main/java/app/plexodus/PlayerActivity.kt:253`). LUMEN reads the `plexodus_session` cookie from the `Set-Cookie` header after signing in, so renaming the cookie breaks its kids launcher.
 - **Does not hit:** handed-out stream URLs. Signing out leaves them working until they expire; revoking library access is what stops them.
 
 ## Surfaces

@@ -24,14 +24,14 @@ On a dropped rclone mount every file looks gone. Deleting on "not found" would w
 1. Startup scan, then every `-scan-interval` (default 15m), one library at a time; nightly full scan for libraries that trust folder times (`scheduleScans`, `cmd/plexodus/main.go:143`). Also on demand: admin buttons and `POST /api/scan?path=` (`internal/api/admin.go:151`, `:164`).
 2. `Scan` refuses a second run on the same library (`ErrBusy`) (`internal/scanner/scanner.go:161`).
 3. Work out start folders; a path-scoped scan starts below its root (`internal/scanner/scanner.go:204`).
-4. Mark which starts are reachable: missing or empty roots are unreachable (`internal/scanner/scanner.go:228`).
+4. Mark which starts are reachable: missing or empty roots are unreachable (`internal/scanner/scanner.go:228`). A folder scan (`?path=`) is different: a sub-folder that is missing or empty counts as reachable, so its files go (`internal/scanner/scanner.go:233`, `:237`), and the root's health isn't checked.
 5. Load known files under each start (`loadKnown`, `internal/scanner/scanner.go:447`), list, and collect new or changed files (`collect`, `:510`; insert `:542`; items via `EnsureItem`, `:597`).
 6. Remove gone files only under reachable starts (`internal/scanner/scanner.go:418`), then items with no files, then empty seasons and shows (`removeFiles`, `:647`, `:656`).
 7. Signal `Changed`, which kicks the metadata agent and the probe worker (`internal/scanner/scanner.go:188`, `cmd/plexodus/main.go:82`).
 
 ## If you change this
 
-- **Hits:** the reachability rule is the only thing between a dropped mount and an empty library: keep it. Filename parsing (`internal/scanner/parse.go`) decides titles, years and episodes, so it decides guids: a parser change can split or merge existing items. Opening files during a scan breaks the "never touch your files" promise and costs Google Drive quota.
+- **Hits:** the reachability rule is what stands between a dropped mount and an empty library: keep it. It doesn't cover folder scans: if the mount drops and Sonarr asks for one show's folder, that show's files and everyone's history for it are deleted. Filename parsing (`internal/scanner/parse.go`) decides titles, years and episodes, so it decides guids: a parser change can split or merge existing items. Opening files during a scan breaks the "never touch your files" promise and costs Google Drive quota.
 - **Does not hit:** metadata. A scan only creates `pending` items; [match metadata](match-metadata.md) fills them.
 
 ## Surfaces

@@ -32,7 +32,7 @@ One library can span several mount folders (`paths` is an array), but it holds o
 
 ## If you change this
 
-- **Hits:** deleting a library cascades to every item, file, resume point, play and watchlist row in it (`internal/api/admin.go:105`). Editing it starts a full scan (`internal/api/admin.go:96`). Changing `kind` values hits the CHECK constraint, `scanner` parsing and `Library.kind` in [web UI](../surfaces/web-ui.md) (`web/src/api.ts:127`).
+- **Hits:** deleting a library cascades to every item, file, resume point, play and watchlist row in it (`internal/api/admin.go:105`). Editing it starts a full scan (`internal/api/admin.go:101`). Changing `kind` values hits the CHECK constraint, `scanner` parsing and `Library.kind` in [web UI](../surfaces/web-ui.md) (`web/src/api.ts:127`).
 - **Does not hit:** removing a root from `paths` does **not** delete that root's files. The scan only removes files under roots it walks (`internal/scanner/scanner.go:418`), so they stay in the database and stay browsable. Clean them up deliberately if you build "remove a folder".
 
 ## Surfaces

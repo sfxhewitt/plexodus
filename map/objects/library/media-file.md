@@ -20,7 +20,7 @@ Scans must never open a file on a cloud mount, so a file is known by path, size 
 
 - `path` UNIQUE, `size`, `mtime`, then probe columns and `probed_at` / `probe_error` (`internal/db/schema.sql:77`); `hdr` added in `migrate` (`internal/db/db.go:136`)
 - Written by the scanner on insert (`internal/scanner/scanner.go:542`), probe columns by `probe.Save` (`internal/probe/probe.go:138`)
-- Background probing is off by default: `-probe-workers 0` (README flags table; `internal/probe/probe.go:159`)
+- Background probing is off by default: `-probe-workers 0` (`internal/config/config.go:73`)
 - Side tables keyed by `file_id`: `fingerprints`, `av_offsets`, `online_subs` (`internal/db/schema.sql:170`, `:288`, `:387`)
 
 ## Connected to
@@ -32,7 +32,7 @@ Scans must never open a file on a cloud mount, so a file is known by path, size 
 
 ## If you change this
 
-- **Hits:** `path` is the identity: changing how paths are stored (cleaning, a path map) makes every file look new and gone on the next scan. Stream links sign the file id ([play](../../processes/play.md)), so recreating rows breaks links already handed to external players. `streams` JSON is read by the browser compatibility check in `handlePlay` (`internal/api/play.go:57`) and the `MediaFile` type in `web/src/api.ts:50`.
+- **Hits:** `path` is the identity: changing how paths are stored (cleaning, a path map) makes every file look new and gone on the next scan. Stream links sign the file id ([play](../../processes/play.md)), so recreating rows breaks links already handed to external players. `streams` JSON is read by the browser's own compatibility check (`web/src/pages/Player.tsx:80`) through the `MediaFile` type (`web/src/api.ts:50`).
 - **Does not hit:** scans. Adding a probe column needs no scanner change, because the scanner never reads codecs.
 
 ## Surfaces

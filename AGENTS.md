@@ -21,5 +21,5 @@ Self-hosted media server: one Go binary with SQLite and an embedded React UI, pl
 ## Commands
 
 - `make test`: `go vet ./... && go test ./...`, then `npm run typecheck` in `web/`
-- `make build`: web UI then the static binary (Go 1.24+, Node 20+)
+- `make build`: web UI then the static binary (Go 1.25, per `go.mod`; Node 20+)
 - TV focus tests: `npx playwright test` in `web/` (see [web/e2e/README.md](web/e2e/README.md)). CI runs them but they do not block the release: run them before merging a TV change

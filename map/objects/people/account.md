@@ -22,7 +22,7 @@ Accounts and [profiles](profile.md) share the `users` table so every per-viewer 
 - Added in `migrate`: `all_libraries`, `plex_id`, `plex_username`, `access_custom` (`internal/db/db.go:124`, `:140`, `:144`)
 - Library access: `all_libraries = 1`, or the rows in `user_libraries` (`internal/db/schema.sql:197`); loaded into `auth.User` by `LoadAccess` (`internal/auth/auth.go:67`), checked by `User.CanSee` (`internal/auth/auth.go:54`)
 - Password sign-in: `Login` (`internal/auth/auth.go:175`); Plex sign-in: `ByPlex`, `CreatePlexUser` (`internal/auth/plex.go:22`, `:50`)
-- `access_custom = 1` stops the hourly Plex friends check from overwriting an admin's choice (`internal/db/db.go:142`, `internal/api/plexauth.go:399`)
+- `access_custom = 1` stops the hourly Plex friends check from overwriting an admin's choice of libraries (`internal/db/db.go:142`, `internal/api/plexauth.go:399`); a friend no longer shared in Plex still loses all access and is signed out (`internal/api/plexauth.go:444`)
 
 ## Connected to
 

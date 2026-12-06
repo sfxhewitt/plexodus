@@ -35,7 +35,7 @@ All paths above are under `android/app/src/main/` (Kotlin under `java/app/plexod
 
 ## If you change this
 
-- **Hits:** bridge methods: both `native.ts` and `Bridge`; installed APKs update on their own schedule, so the web side must cope with older ones (`nativeHas`). The deep link scheme and `q` / `from` / `open` parameters are used by LUMEN ([outside consumers](../../effects/CONTEXT.md#outside-consumers)). APK asset names are read by `Updater.kt` from releases already out.
+- **Hits:** bridge methods: both `native.ts` and `Bridge`; installed APKs update on their own schedule, so the web side must cope with older ones (`nativeHas`). The deep link scheme, its `play` / `open` hosts and the `q` / `from` parameters are used by LUMEN ([outside consumers](../../effects/CONTEXT.md#outside-consumers)). APK asset names are read by `Updater.kt` from releases already out.
 - **Does not hit:** the server. A change here needs no server deploy, only a new APK (any push to `main` builds one).
 
 ## Surfaces

@@ -3,7 +3,7 @@
 
 - [finish a play](finish-a-play.md) - Progress reports update the resume point; the first report past the finish line records a play, prunes the watchlist, refreshes Home and tells Trakt (verified)
 - [match metadata](match-metadata.md) - The background agent matches pending films and shows on TMDB, fills metadata and artwork paths, then seasons and episodes; admins can fix a match (verified)
-- [play](play.md) - Hand a player a signed stream URL for direct play, or start an HLS remux (copy video, AAC audio) for browsers that can't decode the file; never transcode (verified)
+- [play](play.md) - Hand a player a signed stream URL for direct play, or start an HLS remux (video copied, audio copied or converted to AAC) for browsers that can't decode the file; never transcode (verified)
 - [Plex import and sync](plex-import-and-sync.md) - One-pass import of libraries, titles, artwork, markers and history from Plex, then a timed sync of the owner's plays, markers, ratings, collections and watchlist (verified)
 - [release and update](release-and-update.md) - A push to main builds, tests and publishes the latest release; every installed server installs it within about 2 minutes and restarts (verified)
 - [scan](scan.md) - List library folders in parallel, compare size and mtime with the database, add new files and remove gone ones, never opening a file (verified)

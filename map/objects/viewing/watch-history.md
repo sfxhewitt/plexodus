@@ -19,8 +19,9 @@ A row in `watch_history`: one finished play. Code and comments call it a "play".
 ## Shape
 
 - `user_id`, `item_id`, `watched_at`, `seconds`, `source` plexodus|plex|trakt|state (`internal/db/schema.sql:274`)
-- One writer: `db.RecordPlay` (`internal/db/history.go:20`), called by the progress handler on the first finish (`internal/api/items.go:1094`), the Plex sync (`internal/plex/sync.go:538`) and Trakt pull (`internal/trakt/sync.go:616`)
-- First-finish guard so one sitting is one play: `finishedOnce` (`internal/api/finished.go:8`)
+- Writer: `db.RecordPlay` (`internal/db/history.go:20`), which skips a play within 6 hours of another for the same item (`PlayGap`, `internal/db/history.go:16`), so Plex and Plexodus reporting one view count once. Called by the progress handler on the first finish (`internal/api/items.go:1094`), the Plex sync (`internal/plex/sync.go:538`) and Trakt pull (`internal/trakt/sync.go:616`)
+- `finishedOnce` (`internal/api/finished.go:8`) only saves database work during the credits; it isn't what de-duplicates plays
+- The `state` rows were seeded once from old watch state (`seedHistory`, `internal/db/history.go:33`)
 - `trakt_pushed` remembers which plays went to Trakt (`internal/db/schema.sql:436`)
 
 ## Connected to

@@ -39,7 +39,7 @@ Friends don't know the server's address, so each invite also gets a short code. 
 | Surface | Role |
 |---|---|
 | admin `/api/invites` | create, list, delete |
-| public `GET/POST /api/invites/{token}` | read, accept |
+| public `GET /api/invites/{token}`, `POST /api/invites/{token}/accept` | read, accept |
 | Supabase directory (outside the repo) | maps code → server URL |
 | Android `ConnectActivity` | types the code, opens `/invite/<code>` |
 

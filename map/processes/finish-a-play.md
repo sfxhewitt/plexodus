@@ -17,7 +17,7 @@ The player posts position, duration and state every few seconds. The resume poin
 
 ## Why this shape
 
-Reports keep arriving after the finish line (credits rolling, TV boxes retrying), so a guard (`finishedOnce`) makes one sitting one play. Rewinding before the end clears the guard so a real rewatch counts again.
+Players keep reporting every 10 seconds through the credits. Redoing the play check, the watchlist clean-up and the Home rebuild for each report kept the database's one writer busy and stalled streams near the end, so `finishedOnce` runs that work once per finish (`internal/api/finished.go:8`). What stops duplicate plays is `RecordPlay`: a play within 6 hours of another for the same item is the same view (`PlayGap`, `internal/db/history.go:16`), so a rewatch inside 6 hours adds no play, and `play_count` doesn't move either because `watched` never goes back to 0.
 
 ## Steps
 
@@ -29,7 +29,7 @@ Reports keep arriving after the finish line (credits rolling, TV boxes retrying)
 
 ## If you change this
 
-- **Hits:** [watch state](../objects/viewing/watch-state.md), [watch history](../objects/viewing/watch-history.md), [watchlist](../objects/viewing/watchlist.md), Home cache, [Trakt](../objects/links/trakt-account.md). This handler runs constantly on TV boxes; slow work here stalls players (it logs anything over 3 s, `internal/api/items.go:1098`).
+- **Hits:** [watch state](../objects/viewing/watch-state.md), [watch history](../objects/viewing/watch-history.md), [watchlist](../objects/viewing/watchlist.md), Home cache, [Trakt](../objects/links/trakt-account.md). Changing `PlayGap` changes what counts as a rewatch for Wrapped and Trakt, and whether a view reported by both Plex and Plexodus is counted twice. This handler runs constantly on TV boxes; slow work here stalls players (it logs anything over 3 s, `internal/api/items.go:1098`).
 - **Does not hit:** Plex. Nothing is reported back to Plex.
 
 ## Surfaces
