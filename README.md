@@ -156,7 +156,7 @@ Each profile can link its own [Trakt](https://trakt.tv) account in **Settings �
 - **Also bring in what Trakt says I watched** (on by default) marks films and episodes watched elsewhere as watched in Plexodus, without touching a resume point made here more recently. Accounts are checked every 15 minutes; an unchanged account costs one small request.
 - Nothing is ever removed from Trakt, and marking something watched by hand is not sent: only plays are.
 
-The server talks to Trakt as an API app, set once by the admin: make one at [trakt.tv/oauth/applications/new](https://trakt.tv/oauth/applications/new) (name `Plexodus`, redirect uri `urn:ietf:wg:oauth:2.0:oob`) and paste its Client ID and Client Secret into Settings → Trakt, or set `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET` in `/etc/plexodus.env`.
+The server talks to Trakt as an API app, set once by the admin: make one at [developer.trakt.tv](https://developer.trakt.tv) (name `Plexodus`, redirect uri `urn:ietf:wg:oauth:2.0:oob`; a Development app is enough) and paste its Client ID into Settings → Trakt, or set `TRAKT_CLIENT_ID` in `/etc/plexodus.env`. Apps made since October 2026 have no Client Secret; an older app's secret goes in the second box (or `TRAKT_CLIENT_SECRET`).
 
 ## rclone mount settings (important)
 

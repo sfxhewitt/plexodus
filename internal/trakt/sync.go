@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,7 +47,11 @@ type Link struct {
 	URL       string `json:"url"`
 	ExpiresAt int64  `json:"expiresAt"`
 	Error     string `json:"error,omitempty"`
-	cancel    context.CancelFunc
+	// Paste: sign in at URL, then paste the code Trakt shows (FinishLink);
+	// otherwise UserCode is typed at URL.
+	Paste    bool `json:"paste"`
+	verifier string
+	cancel   context.CancelFunc
 }
 
 // Account is a profile's linked Trakt account, as Settings shows it.
@@ -192,14 +197,32 @@ func (s *Syncer) setLinked(uid int64, on bool) {
 // ---- linking ----
 
 // StartLink asks Trakt for a code for this profile and waits in the
-// background for it to be entered at the address it returns.
-func (s *Syncer) StartLink(ctx context.Context, base context.Context, uid int64) (*Link, error) {
+// background for it to be entered at the address it returns. With paste,
+// or when Trakt refuses the app a code, it returns a sign-in link instead,
+// finished with FinishLink.
+func (s *Syncer) StartLink(ctx context.Context, base context.Context, uid int64, paste bool) (*Link, error) {
 	c := s.client(ctx)
 	if !c.Configured() {
 		return nil, errors.New("Trakt isn't set up on this server yet")
 	}
+	if paste {
+		verifier, challenge := NewVerifier()
+		l := &Link{URL: c.AuthorizeURL(challenge, "plexodus"), ExpiresAt: s.now() + 900, Paste: true, verifier: verifier}
+		s.mu.Lock()
+		if old := s.links[uid]; old != nil && old.cancel != nil {
+			old.cancel()
+		}
+		s.links[uid] = l
+		s.mu.Unlock()
+		return l, nil
+	}
 	d, err := c.StartDevice(ctx)
 	if err != nil {
+		// Trakt wouldn't give this app a code to type: sign in with a link instead.
+		if st := StatusCode(err); st >= 400 && st < 500 && st != 429 {
+			log.Printf("trakt: no device code for this app (%d); offering the sign-in link", st)
+			return s.StartLink(ctx, base, uid, true)
+		}
 		return nil, err
 	}
 	wait, cancel := context.WithTimeout(base, time.Duration(max(d.ExpiresIn, 60))*time.Second)
@@ -246,26 +269,56 @@ func (s *Syncer) awaitLink(ctx context.Context, cancel context.CancelFunc, c *Cl
 			}
 			return
 		}
-		name, _ := c.Username(ctx, tok.AccessToken)
-		if _, err := s.db.W.ExecContext(ctx, `INSERT INTO trakt_accounts(user_id, username, access_token, refresh_token, expires_at, linked_at)
-			VALUES(?, ?, ?, ?, ?, ?)
-			ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, access_token = excluded.access_token,
-				refresh_token = excluded.refresh_token, expires_at = excluded.expires_at, linked_at = excluded.linked_at,
-				activity = '', pulled_at = 0, status = ''`,
-			uid, name, tok.AccessToken, tok.RefreshToken, tok.ExpiresAt(), s.now()); err != nil {
+		if err := s.saveLink(ctx, c, uid, l, tok); err != nil {
 			fail(err.Error())
-			return
 		}
-		s.mu.Lock()
-		if s.links[uid] == l {
-			delete(s.links, uid)
-		}
-		s.mu.Unlock()
-		s.setLinked(uid, true)
-		log.Printf("trakt: profile %d linked to %q", uid, name)
-		s.Kick()
 		return
 	}
+}
+
+// saveLink stores a freshly linked account and starts its first sync.
+func (s *Syncer) saveLink(ctx context.Context, c *Client, uid int64, l *Link, tok Token) error {
+	name, _ := c.Username(ctx, tok.AccessToken)
+	if _, err := s.db.W.ExecContext(ctx, `INSERT INTO trakt_accounts(user_id, username, access_token, refresh_token, expires_at, linked_at)
+		VALUES(?, ?, ?, ?, ?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, access_token = excluded.access_token,
+			refresh_token = excluded.refresh_token, expires_at = excluded.expires_at, linked_at = excluded.linked_at,
+			activity = '', pulled_at = 0, status = ''`,
+		uid, name, tok.AccessToken, tok.RefreshToken, tok.ExpiresAt(), s.now()); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.links[uid] == l {
+		if l.cancel != nil {
+			l.cancel()
+		}
+		delete(s.links, uid)
+	}
+	s.mu.Unlock()
+	s.setLinked(uid, true)
+	log.Printf("trakt: profile %d linked to %q", uid, name)
+	s.Kick()
+	return nil
+}
+
+// FinishLink completes a sign-in link (see Link.Paste) with the code Trakt
+// showed the person.
+func (s *Syncer) FinishLink(ctx context.Context, uid int64, code string) error {
+	s.mu.Lock()
+	l := s.links[uid]
+	s.mu.Unlock()
+	if l == nil || !l.Paste {
+		return errors.New("start linking again, then paste the code")
+	}
+	if strings.TrimSpace(code) == "" {
+		return errors.New("paste the code Trakt showed")
+	}
+	c := s.client(ctx)
+	tok, err := c.Exchange(ctx, code, l.verifier)
+	if err != nil {
+		return err
+	}
+	return s.saveLink(ctx, c, uid, l, tok)
 }
 
 // CancelLink forgets a code that is waiting.

@@ -489,7 +489,7 @@ addEventListener("message", function (e) {
       name: p.name, avatar: p.avatar, color: p.color, kids: p.kids, maxAge: p.kids ? 8 : undefined };
   };
 
-  const trakt: { link: { userCode: string; url: string; expiresAt: number } | null; looks: number;
+  const trakt: { link: { userCode: string; url: string; expiresAt: number; paste?: boolean } | null; looks: number;
     account: { username: string; linkedAt: number; pull: boolean; status: Record<string, unknown> } | null } = { link: null, looks: 0, account: null };
 
   await page.route("**/api/**", (route) => {
@@ -667,7 +667,12 @@ addEventListener("message", function (e) {
     // Trakt: set up on the server, not linked; a code is "entered" two looks after it is asked for.
     if (p.startsWith("/api/trakt")) {
       const t = trakt;
-      if (p === "/api/trakt/link" && m === "POST") t.link = { userCode: "A1B2C3D4", url: "https://trakt.tv/activate", expiresAt: Date.now() / 1000 + 600 }, t.looks = 0;
+      if (p === "/api/trakt/link" && m === "POST" && route.request().postDataJSON()?.paste) t.link = { userCode: "", url: "https://auth.trakt.tv/oauth/authorize?client_id=x", expiresAt: Date.now() / 1000 + 900, paste: true }, t.looks = -1e9;
+      else if (p === "/api/trakt/link/code" && m === "POST") {
+        if (route.request().postDataJSON()?.code !== "PASTED") return json(route, { error: "Trakt didn't accept that code; get a new one and paste all of it" }, 400);
+        t.link = null;
+        t.account = { username: "daniel", linkedAt: Date.now() / 1000, pull: true, status: { running: false, sent: 0, pulled: 0, noId: 0, onTrakt: 0, notFound: 0, fromTrakt: 0 } };
+      } else if (p === "/api/trakt/link" && m === "POST") t.link = { userCode: "A1B2C3D4", url: "https://trakt.tv/activate", expiresAt: Date.now() / 1000 + 600 }, t.looks = 0;
       else if (p === "/api/trakt/link" && m === "DELETE") t.link = null;
       else if (p === "/api/trakt" && m === "DELETE") t.account = null;
       else if (p === "/api/trakt" && m === "PUT" && t.account) t.account.pull = !!route.request().postDataJSON()?.pull;

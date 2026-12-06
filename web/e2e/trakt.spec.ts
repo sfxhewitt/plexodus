@@ -26,6 +26,22 @@ test("web: link with a code, then status, the two-way switch and unlink", async 
   await expect(box.getByRole("button", { name: "Link Trakt account" })).toBeVisible();
 });
 
+test("web: when the code isn't accepted, sign in with a link and paste Trakt's code", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/settings/trakt?tv=0");
+  const box = page.getByTestId("trakt");
+  await box.getByRole("button", { name: "Link Trakt account" }).click();
+  await box.getByRole("button", { name: /Sign in with a link instead/ }).click();
+  await expect(box.getByRole("link", { name: "Sign in to Trakt" })).toHaveAttribute("href", /^https:\/\/auth\.trakt\.tv\/oauth\/authorize/);
+  await box.getByLabel("Code from Trakt").fill("nope");
+  await box.getByRole("button", { name: "Link", exact: true }).click();
+  await expect(box).toContainText("Trakt didn't accept that code");
+  await page.screenshot({ path: info.outputPath("web-trakt-paste.png") });
+  await box.getByLabel("Code from Trakt").fill("PASTED");
+  await box.getByRole("button", { name: "Link", exact: true }).click();
+  await expect(box).toContainText("Linked to daniel", { timeout: 15_000 });
+});
+
 test("TV: the code to type on a phone, then linked", async ({ page, openTv }, info) => {
   await openTv("/settings/trakt");
   const box = page.getByTestId("tv-trakt");

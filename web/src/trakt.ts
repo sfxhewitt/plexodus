@@ -23,11 +23,12 @@ export interface TraktInfo {
   canSetUp: boolean;
   account: { username: string; linkedAt: number; pull: boolean; status: TraktStatus } | null;
   /** A code waiting to be entered at trakt.tv/activate. */
-  link: { userCode: string; url: string; expiresAt: number; error?: string } | null;
+  /** paste: sign in at url and paste the code Trakt shows; otherwise type userCode at url. */
+  link: { userCode: string; url: string; expiresAt: number; error?: string; paste?: boolean } | null;
 }
 
 /** Where a Trakt API app is made, and what to type there. */
-export const TRAKT_NEW_APP = "https://trakt.tv/oauth/applications/new";
+export const TRAKT_NEW_APP = "https://developer.trakt.tv";
 export const TRAKT_REDIRECT = "urn:ietf:wg:oauth:2.0:oob";
 
 /**
@@ -38,7 +39,7 @@ export function useTrakt() {
   const [info, setInfo] = useState<TraktInfo>();
   const [error, setError] = useState<string>();
   const [waiting, setWaiting] = useState(0); // "Sync now" pressed at
-  const busy = !!info?.link && !info.link.error || !!info?.account?.status.running || Date.now() - waiting < 8000;
+  const busy = !!info?.link && !info.link.error && !info.link.paste || !!info?.account?.status.running || Date.now() - waiting < 8000;
 
   const load = useCallback(() => api.get<TraktInfo>("/api/trakt").then(setInfo).catch((e) => setError((e as Error).message)), []);
   useEffect(() => {
@@ -61,7 +62,8 @@ export function useTrakt() {
   };
   return {
     info, error, busy,
-    link: () => run(() => api.post<TraktInfo>("/api/trakt/link")),
+    link: (paste = false) => run(() => api.post<TraktInfo>("/api/trakt/link", { paste })),
+    finishLink: (code: string) => run(() => api.post<TraktInfo>("/api/trakt/link/code", { code })),
     cancelLink: () => run(() => api.del<TraktInfo>("/api/trakt/link")),
     unlink: () => run(() => api.del<TraktInfo>("/api/trakt")),
     setPull: (pull: boolean) => run(() => api.put<TraktInfo>("/api/trakt", { pull })),

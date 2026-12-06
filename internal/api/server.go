@@ -227,6 +227,7 @@ func (s *Server) Handler() http.Handler {
 	user("DELETE /api/trakt", s.handleTraktUnlink)
 	user("POST /api/trakt/link", s.handleTraktLink)
 	user("DELETE /api/trakt/link", s.handleTraktLinkCancel)
+	user("POST /api/trakt/link/code", s.handleTraktLinkCode)
 	user("POST /api/trakt/sync", s.handleTraktSync)
 	user("GET /api/share/targets", s.handleShareTargets)
 	user("GET /api/ask", s.handleAsk)
