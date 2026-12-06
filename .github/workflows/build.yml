@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # A push to main restarts every installed server (it publishes "latest");
+    # notes and the agent map don't change the binary, so they don't trigger it.
+    paths-ignore: ["**.md", "map/**"]
   pull_request:
 
 permissions:
