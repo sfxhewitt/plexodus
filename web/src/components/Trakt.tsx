@@ -8,6 +8,7 @@ export default function TraktSettings() {
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
   const [saving, setSaving] = useState(false);
+  const [code, setCode] = useState("");
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   if (!info) return t.error ? <div className="err">{t.error}</div> : null;
 
@@ -36,12 +37,22 @@ export default function TraktSettings() {
             <p className="muted">Trakt isn't set up on this server yet. Its owner can do that in Settings.</p>
           )}
           {info.configured && !acct && !link && (
-            <div className="form-actions"><button className="btn primary" onClick={t.link}>Link Trakt account</button></div>
+            <div className="form-actions"><button className="btn primary" onClick={() => t.link()}>Link Trakt account</button></div>
           )}
           {link && !acct && (
             <div className="trakt-code" data-testid="trakt-code">
               {link.error ? (
                 <p className="err">Not linked: {link.error}.</p>
+              ) : link.paste ? (
+                <>
+                  <p style={{ margin: 0 }}>
+                    1. <a href={link.url} target="_blank" rel="noreferrer"><b>Sign in to Trakt</b></a> and allow Plexodus. 2. Trakt shows a code: copy it and paste it here.
+                  </p>
+                  <form className="path-row" onSubmit={async (e) => { e.preventDefault(); if (await t.finishLink(code)) setCode(""); }}>
+                    <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code from Trakt" autoComplete="off" spellCheck={false} aria-label="Code from Trakt" />
+                    <button className="btn primary" disabled={!code.trim()}>Link</button>
+                  </form>
+                </>
               ) : (
                 <>
                   <p style={{ margin: 0 }}>
@@ -49,10 +60,11 @@ export default function TraktSettings() {
                   </p>
                   <div className="trakt-code-box">{link.userCode}</div>
                   <div className="scan-live"><div className="spinner sm" />Waiting for the code to be entered…</div>
+                  <button className="btn-link muted small" type="button" onClick={() => t.link(true)}>Code not accepted? Sign in with a link instead</button>
                 </>
               )}
               <div className="form-actions">
-                {link.error && <button className="btn primary" onClick={t.link}>Get a new code</button>}
+                {link.error && <button className="btn primary" onClick={() => t.link()}>Get a new code</button>}
                 <button className="btn glass" onClick={t.cancelLink}>Cancel</button>
               </div>
             </div>
@@ -87,21 +99,21 @@ export default function TraktSettings() {
           <h2>Trakt API app</h2>
           <form className="card form" onSubmit={save}>
             {info.configured ? (
-              <p className="muted small" style={{ margin: 0 }}>This server has its Trakt API app. Enter a new Client ID and Secret only to replace it.</p>
+              <p className="muted small" style={{ margin: 0 }}>This server has its Trakt API app. Enter a new Client ID only to replace it.</p>
             ) : (
               <ol className="muted small" style={{ margin: 0, paddingLeft: "1.2rem" }}>
-                <li>Open <a href={TRAKT_NEW_APP} target="_blank" rel="noreferrer">trakt.tv/oauth/applications/new</a> and sign in.</li>
-                <li>Name: <b>Plexodus</b>. Redirect uri: <code>{TRAKT_REDIRECT}</code>. Leave the rest and press Save app.</li>
-                <li>Copy the Client ID and Client Secret it shows into the boxes below. This is done once for the whole server.</li>
+                <li>Open <a href={TRAKT_NEW_APP} target="_blank" rel="noreferrer">developer.trakt.tv</a>, sign in and create an app.</li>
+                <li>Name: <b>Plexodus</b>. Redirect uri: <code>{TRAKT_REDIRECT}</code>. A Development app is all you need.</li>
+                <li>Copy its Client ID into the box below. This is done once for the whole server.</li>
               </ol>
             )}
             <label>Client ID
               <input value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" spellCheck={false} />
             </label>
-            <label>Client Secret
+            <label>Client Secret <span className="muted small">(only if Trakt shows one; new apps have none)</span>
               <input value={secret} onChange={(e) => setSecret(e.target.value)} type="password" autoComplete="off" />
             </label>
-            <div className="form-actions"><button className="btn primary" disabled={!id.trim() || !secret.trim() || saving}>{saving ? "Checking with Trakt…" : "Save"}</button></div>
+            <div className="form-actions"><button className="btn primary" disabled={!id.trim() || saving}>{saving ? "Saving…" : "Save"}</button></div>
           </form>
         </section>
       )}

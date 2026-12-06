@@ -2,11 +2,14 @@ package trakt
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -26,6 +29,9 @@ type fakeTrakt struct {
 	activity  string
 	refreshes int
 	nextID    int64
+	challenge string
+	noDevice  bool     // refuse device codes, as for an app that must use PKCE
+	bodies    []string // every /oauth body
 }
 
 func (f *fakeTrakt) handler(t *testing.T) http.Handler {
@@ -38,8 +44,16 @@ func (f *fakeTrakt) handler(t *testing.T) http.Handler {
 		body, _ := io.ReadAll(r.Body)
 		auth := r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(r.URL.Path, "/oauth/") {
+			f.bodies = append(f.bodies, string(body))
+		}
 		switch r.Method + " " + r.URL.Path {
 		case "POST /oauth/device/code":
+			if f.noDevice {
+				w.WriteHeader(400)
+				fmt.Fprint(w, `{"error":"invalid_request","error_description":"code_challenge is required for this client"}`)
+				return
+			}
 			fmt.Fprint(w, `{"device_code":"dev","user_code":"ABCD1234","verification_url":"https://trakt.tv/activate","expires_in":600,"interval":0}`)
 		case "POST /oauth/device/token":
 			f.polls++
@@ -49,6 +63,17 @@ func (f *fakeTrakt) handler(t *testing.T) http.Handler {
 			}
 			fmt.Fprintf(w, `{"access_token":"tok1","refresh_token":"ref1","expires_in":86400,"created_at":%d}`, time.Now().Unix())
 		case "POST /oauth/token":
+			if strings.Contains(string(body), `"authorization_code"`) {
+				var b map[string]string
+				json.Unmarshal(body, &b)
+				sum := sha256.Sum256([]byte(b["code_verifier"]))
+				if b["code"] != "PASTED" || base64.RawURLEncoding.EncodeToString(sum[:]) != f.challenge || b["redirect_uri"] != RedirectOOB {
+					w.WriteHeader(400)
+					return
+				}
+				fmt.Fprintf(w, `{"access_token":"tok1","refresh_token":"ref1","expires_in":86400,"created_at":%d}`, time.Now().Unix())
+				return
+			}
 			f.refreshes++
 			if !strings.Contains(string(body), `"ref1"`) {
 				w.WriteHeader(401)
@@ -145,7 +170,7 @@ func setup(t *testing.T) (*db.DB, *fakeTrakt, *Syncer) {
 	srv := httptest.NewServer(f.handler(t))
 	t.Cleanup(srv.Close)
 	s := NewSyncer(d, func(context.Context) *Client {
-		c := NewClient("id", "secret", "Plexodus/test")
+		c := NewClient("id", secretForTest, "Plexodus/test")
 		c.Base, c.RetryWait = srv.URL, 0
 		return c
 	})
@@ -156,7 +181,7 @@ func setup(t *testing.T) (*db.DB, *fakeTrakt, *Syncer) {
 func link(t *testing.T, s *Syncer) {
 	t.Helper()
 	ctx := context.Background()
-	l, err := s.StartLink(ctx, ctx, 1)
+	l, err := s.StartLink(ctx, ctx, 1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,5 +395,61 @@ func TestTokenRenewal(t *testing.T) {
 	}
 	if s.Account(ctx, 1) != nil || s.isLinked(ctx, 1) {
 		t.Error("still linked")
+	}
+}
+
+// secretForTest is the API app's secret in these tests; "" for an app
+// Trakt gave none.
+var secretForTest = "secret"
+
+// An app with no secret (made since October 2026) links with the device
+// code, renews its token, and never sends a client_secret.
+func TestNoSecret(t *testing.T) {
+	secretForTest = ""
+	defer func() { secretForTest = "secret" }()
+	d, f, s := setup(t)
+	ctx := context.Background()
+	link(t, s)
+	d.W.Exec(`UPDATE trakt_accounts SET expires_at = ?`, s.now()+60)
+	s.Sync(ctx, 1)
+	if a := s.Account(ctx, 1); a.Status.Error != "" || f.refreshes != 1 {
+		t.Fatalf("error %q, refreshes %d", a.Status.Error, f.refreshes)
+	}
+	for _, b := range f.bodies {
+		if strings.Contains(b, "client_secret") || !strings.Contains(b, `"client_id":"id"`) {
+			t.Errorf("body %s", b)
+		}
+	}
+}
+
+// When Trakt refuses the app a device code, linking falls back to a
+// sign-in link whose code is pasted back (PKCE).
+func TestPasteLink(t *testing.T) {
+	secretForTest = ""
+	defer func() { secretForTest = "secret" }()
+	_, f, s := setup(t)
+	f.noDevice = true
+	ctx := context.Background()
+	l, err := s.StartLink(ctx, ctx, 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(l.URL)
+	q := u.Query()
+	if !l.Paste || u.Host != "auth.trakt.tv" || u.Path != "/oauth/authorize" || q.Get("client_id") != "id" ||
+		q.Get("code_challenge_method") != "S256" || q.Get("redirect_uri") != RedirectOOB || q.Get("response_type") != "code" {
+		t.Fatalf("link = %+v", l)
+	}
+	f.mu.Lock()
+	f.challenge = q.Get("code_challenge")
+	f.mu.Unlock()
+	if err := s.FinishLink(ctx, 1, "WRONG"); err == nil || s.Account(ctx, 1) != nil {
+		t.Fatalf("a wrong code linked: %v", err)
+	}
+	if err := s.FinishLink(ctx, 1, " PASTED\n"); err != nil {
+		t.Fatal(err)
+	}
+	if a := s.Account(ctx, 1); a == nil || a.Username != "dan" || s.PendingLink(1) != nil {
+		t.Fatalf("account = %+v", a)
 	}
 }

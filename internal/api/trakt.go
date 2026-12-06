@@ -10,16 +10,17 @@ import (
 
 // Trakt (trakt.tv): each profile can link its own account; see package trakt.
 //
-// The server talks to Trakt as an "API app" (a client id and secret), which
+// The server talks to Trakt as an "API app" (a client id; a secret too for
+// apps made before October 2026, newer ones have none), which
 // comes from Settings, else the environment (TRAKT_CLIENT_ID and
 // TRAKT_CLIENT_SECRET).
 
 func (s *Server) traktApp(ctx context.Context) (id, secret, source string) {
 	id, secret = s.db.Setting(ctx, "trakt_client_id"), s.db.Setting(ctx, "trakt_client_secret")
-	if id != "" && secret != "" {
+	if id != "" {
 		return id, secret, "settings"
 	}
-	if s.cfg.TraktClientID != "" && s.cfg.TraktClientSecret != "" {
+	if s.cfg.TraktClientID != "" {
 		return s.cfg.TraktClientID, s.cfg.TraktClientSecret, "environment"
 	}
 	return "", "", ""
@@ -56,8 +57,28 @@ func (s *Server) handleTraktGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTraktLink(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.trakt.StartLink(r.Context(), s.baseCtx, currentUser(r).ID); err != nil {
+	var body struct {
+		Paste bool `json:"paste"`
+	}
+	readJSON(r, &body)
+	if _, err := s.trakt.StartLink(r.Context(), s.baseCtx, currentUser(r).ID, body.Paste); err != nil {
 		writeErr(w, 502, err.Error())
+		return
+	}
+	s.handleTraktGet(w, r)
+}
+
+// handleTraktLinkCode finishes a sign-in link with the code Trakt showed.
+func (s *Server) handleTraktLinkCode(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := s.trakt.FinishLink(r.Context(), currentUser(r).ID, body.Code); err != nil {
+		writeErr(w, 400, err.Error())
 		return
 	}
 	s.handleTraktGet(w, r)
@@ -115,24 +136,9 @@ func (s *Server) handleTraktApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, secret := strings.TrimSpace(body.ClientID), strings.TrimSpace(body.ClientSecret)
-	if (id == "") != (secret == "") {
-		writeErr(w, 400, "enter both the Client ID and the Client Secret")
+	if id == "" && secret != "" {
+		writeErr(w, 400, "enter the Client ID")
 		return
-	}
-	if id != "" {
-		// Ask Trakt for a code: it only gives one to a client id it knows.
-		c := trakt.NewClient(id, secret, "Plexodus/"+s.cfg.Version)
-		if s.cfg.TraktURL != "" {
-			c.Base = s.cfg.TraktURL
-		}
-		if _, err := c.StartDevice(r.Context()); err != nil {
-			msg := err.Error()
-			if st := trakt.StatusCode(err); st == 403 || st == 401 || st == 400 || st == 404 {
-				msg = "Trakt doesn't know that Client ID. Copy it again from the app's page on Trakt."
-			}
-			writeErr(w, 400, msg)
-			return
-		}
 	}
 	s.db.SetSetting(r.Context(), "trakt_client_id", id)
 	s.db.SetSetting(r.Context(), "trakt_client_secret", secret)

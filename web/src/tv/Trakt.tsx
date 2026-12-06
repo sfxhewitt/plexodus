@@ -22,7 +22,12 @@ export default function TraktChoices() {
           Trakt isn't set up on this server yet. {info.canSetUp ? "Open Settings in a browser on your phone or computer and choose Trakt." : "Its owner can do that in Settings."}
         </p>
       )}
-      {link && !acct && !link.error && (
+      {link && !acct && !link.error && link.paste && (
+        <p className="tv-muted tv-section-note" data-testid="tv-trakt-paste">
+          Trakt needs you to sign in on its website for this one. Open Plexodus in a browser on your phone or computer, go to Settings, then Trakt, and link from there.
+        </p>
+      )}
+      {link && !acct && !link.error && !link.paste && (
         <div className="tv-trakt-code" data-testid="tv-trakt-code">
           <p>On your phone or computer open <b>{link.url.replace(/^https?:\/\//, "")}</b>, sign in to Trakt and enter</p>
           <div className="tv-trakt-code-box">{link.userCode}</div>
@@ -46,7 +51,7 @@ export default function TraktChoices() {
       )}
       {t.error && <p className="tv-muted tv-note">{t.error}</p>}
       <div className="tv-settings-actions" data-row data-row-top>
-        {info.configured && !acct && (!link || link.error) && <TvButton fk="trakt-link" onClick={t.link}>{link?.error ? "Get a new code" : "Link Trakt account"}</TvButton>}
+        {info.configured && !acct && (!link || link.error) && <TvButton fk="trakt-link" onClick={() => t.link()}>{link?.error ? "Get a new code" : "Link Trakt account"}</TvButton>}
         {link && !acct && <TvButton fk="trakt-cancel" onClick={t.cancelLink}>Cancel</TvButton>}
         {acct && <TvButton fk="trakt-sync" onClick={t.syncNow}>Sync now</TvButton>}
         {acct && <TvButton fk="trakt-pull" onClick={() => t.setPull(!acct.pull)}>{acct.pull ? "Stop bringing in from Trakt" : "Bring in from Trakt"}</TvButton>}

@@ -811,3 +811,4 @@ body.sheet-open { overflow: hidden; }
 /* Settings → Trakt: the code to type at trakt.tv/activate. */
 .trakt-code { display: flex; flex-direction: column; gap: 0.8rem; }
 .trakt-code-box { font-size: 2rem; font-weight: 700; letter-spacing: 0.25em; font-variant-numeric: tabular-nums; padding: 0.6rem 1rem; border-radius: 12px; background: rgba(255, 255, 255, 0.08); align-self: flex-start; user-select: all; }
+.btn-link { background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; align-self: flex-start; font: inherit; }

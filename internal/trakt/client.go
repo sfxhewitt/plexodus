@@ -7,11 +7,15 @@ package trakt
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +29,7 @@ type Client struct {
 	Base      string
 	ID        string
 	Secret    string
+	AuthBase  string // sign-in pages; AuthorizeBase when empty
 	UserAgent string
 	HTTP      *http.Client
 	// Pause between a "slow down" answer and the retry, when Trakt doesn't say.
@@ -37,8 +42,60 @@ func NewClient(id, secret, userAgent string) *Client {
 		HTTP: &http.Client{Timeout: 60 * time.Second}, RetryWait: 2 * time.Second}
 }
 
-// Configured reports whether the API app's id and secret are both known.
-func (c *Client) Configured() bool { return c != nil && c.ID != "" && c.Secret != "" }
+// Configured reports whether the API app's client id is known. The secret
+// is optional: apps made since October 2026 are given none (Trakt signs
+// their users in with PKCE), older ones still send theirs.
+func (c *Client) Configured() bool { return c != nil && c.ID != "" }
+
+// app is a request body naming the API app, with its secret if it has one.
+func (c *Client) app(fields map[string]string) map[string]string {
+	fields["client_id"] = c.ID
+	if c.Secret != "" {
+		fields["client_secret"] = c.Secret
+	}
+	return fields
+}
+
+// AuthorizeBase is where a person signs in to Trakt for the PKCE flow.
+const AuthorizeBase = "https://auth.trakt.tv"
+
+// RedirectOOB makes Trakt show the sign-in code for the person to copy.
+const RedirectOOB = "urn:ietf:wg:oauth:2.0:oob"
+
+// NewVerifier returns a PKCE code verifier and its S256 challenge.
+func NewVerifier() (verifier, challenge string) {
+	b := make([]byte, 48)
+	rand.Read(b)
+	verifier = base64.RawURLEncoding.EncodeToString(b)
+	sum := sha256.Sum256([]byte(verifier))
+	return verifier, base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// AuthorizeURL is the page where a person approves the app (PKCE); Trakt
+// then shows a code to paste back, which Exchange turns into a token.
+func (c *Client) AuthorizeURL(challenge, state string) string {
+	base := c.AuthBase
+	if base == "" {
+		base = AuthorizeBase
+	}
+	q := url.Values{"response_type": {"code"}, "client_id": {c.ID}, "redirect_uri": {RedirectOOB},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "state": {state}}
+	return strings.TrimRight(base, "/") + "/oauth/authorize?" + q.Encode()
+}
+
+// Exchange trades the code Trakt showed after sign-in for a token.
+func (c *Client) Exchange(ctx context.Context, code, verifier string) (Token, error) {
+	var t Token
+	_, err := c.do(ctx, "POST", "/oauth/token", "", c.app(map[string]string{
+		"code": strings.TrimSpace(code), "code_verifier": verifier, "redirect_uri": RedirectOOB, "grant_type": "authorization_code"}), &t)
+	if st := StatusCode(err); st == 400 || st == 401 {
+		return t, errors.New("Trakt didn't accept that code; get a new one and paste all of it")
+	}
+	if err == nil && t.AccessToken == "" {
+		err = errors.New("Trakt sent no token")
+	}
+	return t, err
+}
 
 // Error is an answer from Trakt that wasn't a success.
 type Error struct {
@@ -191,7 +248,7 @@ var (
 func (c *Client) PollDevice(ctx context.Context, deviceCode string) (Token, error) {
 	var t Token
 	_, err := c.do(ctx, "POST", "/oauth/device/token", "",
-		map[string]string{"code": deviceCode, "client_id": c.ID, "client_secret": c.Secret}, &t)
+		c.app(map[string]string{"code": deviceCode}), &t)
 	switch StatusCode(err) {
 	case 400, 429:
 		return t, ErrPending
@@ -209,9 +266,9 @@ func (c *Client) PollDevice(ctx context.Context, deviceCode string) (Token, erro
 // Refresh trades a refresh token for a new pair.
 func (c *Client) Refresh(ctx context.Context, refresh string) (Token, error) {
 	var t Token
-	_, err := c.do(ctx, "POST", "/oauth/token", "", map[string]string{
-		"refresh_token": refresh, "client_id": c.ID, "client_secret": c.Secret,
-		"redirect_uri": "urn:ietf:wg:oauth:2.0:oob", "grant_type": "refresh_token"}, &t)
+	_, err := c.do(ctx, "POST", "/oauth/token", "", c.app(map[string]string{
+		"refresh_token": refresh,
+		"redirect_uri":  "urn:ietf:wg:oauth:2.0:oob", "grant_type": "refresh_token"}), &t)
 	if err == nil && t.AccessToken == "" {
 		err = errors.New("Trakt sent no token")
 	}
@@ -220,8 +277,7 @@ func (c *Client) Refresh(ctx context.Context, refresh string) (Token, error) {
 
 // Revoke ends a token, when an account is unlinked.
 func (c *Client) Revoke(ctx context.Context, token string) error {
-	_, err := c.do(ctx, "POST", "/oauth/revoke", "", map[string]string{
-		"token": token, "client_id": c.ID, "client_secret": c.Secret}, nil)
+	_, err := c.do(ctx, "POST", "/oauth/revoke", "", c.app(map[string]string{"token": token}), nil)
 	return err
 }
 
