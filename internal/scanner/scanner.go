@@ -238,6 +238,15 @@ func (s *Scanner) scan(ctx context.Context, libID int64, opts Options, prog *Pro
 			// A sub-path that no longer exists was deleted; its files go.
 			reachable[st.dir] = true
 		}
+		// ...unless its root is missing or empty too: then the mount
+		// dropped, and a folder scan (Sonarr asking for one show) would
+		// delete that show and everyone's history of it.
+		if reachable[st.dir] && st.dir != st.root {
+			if root, err := os.ReadDir(st.root); err != nil || len(root) == 0 {
+				log.Printf("scan: %s is missing or empty, keeping everything under %s", st.root, st.dir)
+				reachable[st.dir] = false
+			}
+		}
 	}
 
 	known, err := s.loadKnown(ctx, libID, starts)
