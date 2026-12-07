@@ -7,6 +7,9 @@
 // - `data-group="key"` marks a set of items (a row, the sidebar). Coming back
 //   into a group lands on the item you last left there, not the nearest one.
 //   `data-default` marks the item to land on the first time.
+// - `data-column` marks a column that sits beside another (the search
+//   keyboard and its results). Up and Down stay inside it, so Down from a row
+//   goes to the row below, not to something nearer in the column next door.
 // - `data-scope` marks a modal; only focusables inside the last one count.
 // - `data-hscroll` on a row's track keeps the focused card pinned to its left
 //   (`data-hscroll="reveal"`: only scrolls enough to show it).
@@ -148,14 +151,18 @@ export function move(dir: Dir, instant = false) {
   // Groups entered from one side (the tab bar) are a last resort: Up only
   // reaches the tab bar from the topmost thing on the page, even if the page
   // is scrolled and what's above you is off screen.
-  const plain = home ? cands : cands.filter((el) => !el.closest("[data-enter]"));
+  // Up and Down keep to the column you're in (search: the keyboard, the
+  // results), apart from the tab bar above it.
+  const col = dir === "up" || dir === "down" ? inside.closest<HTMLElement>("[data-column]") : null;
+  const inCol = (el: HTMLElement) => !col || col.contains(el);
+  const plain = home ? cands : cands.filter((el) => !el.closest("[data-enter]") && inCol(el));
   const near = pick(inside, dir, plain);
   // At the top of the page, a page can claim Up before the tab bar does
   // (a title's page: Up shows its trailer full screen).
   if (!near && !home && dir === "up" && !document.querySelector("[data-scope]")) {
     for (let i = upEdge.length - 1; i >= 0; i--) if (upEdge[i]()) return true;
   }
-  const t = near || pick(inside, dir, cands);
+  const t = near || pick(inside, dir, col ? cands.filter((el) => inCol(el) || !!el.closest("[data-enter]")) : cands);
   if (!t) return false;
   return focusEl(enterGroup(inside, t, all), instant);
 }

@@ -60,7 +60,7 @@ export default function SearchPage() {
 
   return (
     <div className="tv-search">
-      <div className="tv-kb" data-group="kb" data-remember="true">
+      <div className="tv-kb" data-column data-group="kb" data-remember="true">
         <label className="tv-search-input">
           <SearchIcon size={26} />
           <input data-f data-fk="input" value={q} placeholder="Search or ask" enterKeyHint="search" onChange={(e) => setQ(e.target.value)}
@@ -83,7 +83,7 @@ export default function SearchPage() {
           <button data-f data-fk="k-ask" className={`tv-key ask ${q.trim() ? "" : "dim"}`} onClick={() => ask(q)}><Sparkle size={22} /> Ask in plain English</button>
         </div>
       </div>
-      <div className="tv-search-results" data-vscroll="reveal" data-margin="3rem">
+      <div className="tv-search-results" data-column data-vscroll="reveal" data-margin="3rem">
         {!dq && (
           <div className="tv-search-hint">
             <h1 className="tv-h1">Search</h1>

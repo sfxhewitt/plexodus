@@ -12,6 +12,7 @@ const screens: [string, string, { limit?: number }?][] = [
   ["movies library", `/library/${MOVIES_LIB}`],
   ["shows library", `/library/${SHOWS_LIB}`],
   ["search", "/search"],
+  ["search results", "/search?q=e"],
   ["settings", "/settings"],
   ["settings libraries", "/settings/libraries"],
   ["settings look and feel", "/settings/screen"],
