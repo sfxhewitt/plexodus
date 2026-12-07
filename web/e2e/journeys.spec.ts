@@ -153,6 +153,40 @@ test("search: keyboard to results", async ({ page, openTv }, info) => {
   await snap(page, info, "02 results");
 });
 
+test("search: down moves between the result rows, not back to the keyboard", async ({ page, openTv }, info) => {
+  // "e" matches films, a collection, shows and episodes in the mock library.
+  await openTv("/search?q=e");
+  await expect(page.locator(".tv-row")).toHaveCount(4);
+  const rowOf = () => page.evaluate(() => document.activeElement?.closest<HTMLElement>("[data-group]")?.dataset.group || "");
+  await page.locator('[data-fk="k-f"]').focus();
+  await press(page, "right");
+  expect(await rowOf(), "Right from the keyboard enters the first row").toBe("sr-movies");
+  await press(page, "down");
+  expect(await rowOf(), "Down from Movies goes to the next row").toBe("sr-collections");
+  await press(page, "down");
+  expect(await rowOf(), "Down goes on to Shows").toBe("sr-shows");
+  await press(page, "down");
+  expect(await rowOf(), "Down from Shows goes to Episodes").toBe("sr-eps");
+  await snap(page, info, "01 episodes row");
+  await press(page, "down");
+  expect(await rowOf(), "Down from the last row stays put").toBe("sr-eps");
+  await press(page, "up");
+  expect(await rowOf()).toBe("sr-shows");
+  await press(page, "left");
+  expect(await rowOf(), "Left from a row's first card goes to the keyboard").toBe("kb");
+  await press(page, "right");
+  expect(await rowOf(), "Right comes back to the row you left").toBe("sr-shows");
+  await press(page, "up");
+  await press(page, "up");
+  expect(await rowOf()).toBe("sr-movies");
+  expect((await press(page, "up")).inNav, "Up from the top row goes to the top bar").toBe(true);
+  // The keyboard keeps to itself too: Down from its last key doesn't wander into the results.
+  await page.locator('[data-fk="k-ask"]').focus();
+  expect((await press(page, "down")).fk).toBe("k-ask");
+  await page.locator('[data-fk="input"]').focus();
+  expect((await press(page, "up")).inNav, "Up from the search box goes to the top bar").toBe(true);
+});
+
 test("search: ask in plain English", async ({ page, openTv }, info) => {
   await openTv("/search");
   await waitForFocus(page, "k-a");

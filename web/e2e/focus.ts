@@ -162,14 +162,21 @@ export async function auditFocus(page: Page, opts: { limit?: number; skip?: (fk:
           const home = el.closest<HTMLElement>("[data-enter]");
           const exit = home && ({ left: "right", right: "left", up: "down", down: "up" } as Record<string, string>)[home.dataset.enter!];
           const ahead: number[] = [];
-          const rects: Record<number, { cx: number; cy: number; top: number; bottom: number; group: string; entry: boolean }> = {};
+          // Columns side by side (search: keyboard, results): Up and Down stay in one.
+          const col = dir === "up" || dir === "down" ? el.closest<HTMLElement>("[data-column]") : null;
+          // Left and Right in a box with text in it move the cursor.
+          const cursor = el instanceof HTMLInputElement && !!el.value && (dir === "left" || dir === "right");
+          const rects: Record<number, { cx: number; cy: number; top: number; bottom: number; group: string; entry: boolean; col: number }> = {};
+          const cols = [...document.querySelectorAll<HTMLElement>("[data-column]")];
           for (const o of document.querySelectorAll<HTMLElement>("[data-e2e]")) {
             const j = Number(o.dataset.e2e);
             const r = o.getBoundingClientRect();
             rects[j] = { cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2, top: r.top, bottom: r.bottom, group: o.closest<HTMLElement>("[data-group]")?.dataset.group || "",
               // In a one-way group (the tab bar) we're not in: only a last resort, never "skipped".
-              entry: !!o.closest<HTMLElement>("[data-enter]") && !o.closest<HTMLElement>("[data-enter]")!.contains(el) };
-            if (o === el || el.contains(o)) continue;
+              entry: !!o.closest<HTMLElement>("[data-enter]") && !o.closest<HTMLElement>("[data-enter]")!.contains(el),
+              col: cols.findIndex((c) => c.contains(o)) };
+            if (o === el || el.contains(o) || cursor) continue;
+            if (col && !col.contains(o) && !o.closest("[data-enter]")) continue;
             // Groups with data-enter (the sidebar) are entered one way, left the opposite way.
             const g: HTMLElement | null = o.closest<HTMLElement>("[data-enter]");
             if (g && !g.contains(el) && g.dataset.enter !== dir) continue;
@@ -215,6 +222,8 @@ export async function auditFocus(page: Page, opts: { limit?: number; skip?: (fk:
               const c = before.rects[j];
               if (c.group && c.group === b.group) return false;
               if (c.entry && !b.entry) return false;
+              // Something in the column next door isn't in the way.
+              if (c.col !== b.col) return false;
               // Settings: Down from the tab bar returns to the category list by design.
               if (b.group === "settings" && before.rects[i].group === "nav") return false;
               return dir === "down" ? c.bottom <= b.top : c.top >= b.bottom;
