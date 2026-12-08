@@ -173,6 +173,9 @@ func migrate(w *sql.DB) error {
 		// Which version of the scene companion wrote a stretch of notes
 		// (1 = from subtitles only, 2 = also shown stills, 3 = also names the cast).
 		{"companion_notes", "v", "INTEGER NOT NULL DEFAULT 1"},
+		// 0 = plays made in Plex apps are not sent to this profile's Trakt
+		// (a Plex account shared with someone else in the house).
+		{"trakt_accounts", "plex_plays", "INTEGER NOT NULL DEFAULT 1"},
 	}
 	for _, c := range columns {
 		var n int

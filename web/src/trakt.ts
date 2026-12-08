@@ -21,7 +21,7 @@ export interface TraktInfo {
   appSource: "" | "settings" | "environment";
   /** This viewer may enter the API app (the server's admin). */
   canSetUp: boolean;
-  account: { username: string; linkedAt: number; pull: boolean; status: TraktStatus } | null;
+  account: { username: string; linkedAt: number; pull: boolean; plexPlays: boolean; status: TraktStatus } | null;
   /** A code waiting to be entered at trakt.tv/activate. */
   /** paste: sign in at url and paste the code Trakt shows; otherwise type userCode at url. */
   link: { userCode: string; url: string; expiresAt: number; error?: string; paste?: boolean } | null;
@@ -66,6 +66,7 @@ export function useTrakt() {
     finishLink: (code: string) => run(() => api.post<TraktInfo>("/api/trakt/link/code", { code })),
     cancelLink: () => run(() => api.del<TraktInfo>("/api/trakt/link")),
     unlink: () => run(() => api.del<TraktInfo>("/api/trakt")),
+    setPlexPlays: (plexPlays: boolean) => run(() => api.put<TraktInfo>("/api/trakt", { plexPlays })),
     setPull: (pull: boolean) => run(() => api.put<TraktInfo>("/api/trakt", { pull })),
     syncNow: () => {
       setWaiting(Date.now());
@@ -95,3 +96,8 @@ export function traktSummary(st: TraktStatus): string[] {
   if (st.notFound) out.push(`Trakt doesn't know the ${st.notFound === 1 ? "title" : "titles"} of ${plays(st.notFound)}.`);
   return out;
 }
+
+/** A film or show with plays of this profile on Trakt. */
+export interface TraktSent { kind: "movie" | "show"; tmdb: number; title: string; year?: number; plays: number; inPlex: number; last: number }
+export interface TraktBlocked { kind: "movie" | "show"; tmdb: number; title: string }
+export interface TraktSentList { sent: TraktSent[]; blocked: TraktBlocked[]; removed?: number }

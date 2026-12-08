@@ -812,3 +812,8 @@ body.sheet-open { overflow: hidden; }
 .trakt-code { display: flex; flex-direction: column; gap: 0.8rem; }
 .trakt-code-box { font-size: 2rem; font-weight: 700; letter-spacing: 0.25em; font-variant-numeric: tabular-nums; padding: 0.6rem 1rem; border-radius: 12px; background: rgba(255, 255, 255, 0.08); align-self: flex-start; user-select: all; }
 .btn-link { background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; align-self: flex-start; font: inherit; }
+.trakt-sent-list { max-height: 26rem; overflow-y: auto; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 0.2rem 0.8rem; }
+.trakt-sent-row { display: flex; align-items: center; gap: 0.8rem; padding: 0.55rem 0; border-top: 1px solid rgba(255, 255, 255, 0.06); cursor: pointer; }
+.trakt-sent-row:first-child { border-top: 0; }
+.trakt-sent-row input { flex: none; width: 1.2rem; height: 1.2rem; }
+.trakt-sent-row .tx { display: flex; flex-direction: column; flex: 1; min-width: 0; }

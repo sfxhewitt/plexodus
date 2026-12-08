@@ -1,5 +1,6 @@
-import { FormEvent, useState } from "react";
-import { TRAKT_NEW_APP, TRAKT_REDIRECT, traktSummary, useTrakt } from "../trakt";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { api } from "../api";
+import { TRAKT_NEW_APP, TRAKT_REDIRECT, TraktSent, TraktSentList, traktSummary, useTrakt } from "../trakt";
 
 /** Settings → Trakt: link this profile's Trakt account and see how the sync is doing. */
 export default function TraktSettings() {
@@ -83,6 +84,12 @@ export default function TraktSettings() {
                   <span className="muted small">Films and episodes watched elsewhere and recorded on Trakt are marked watched here. A resume point made here more recently is kept.</span>
                 </span>
               </label>
+              <label className="check">
+                <input type="checkbox" checked={acct.plexPlays} onChange={(e) => t.setPlexPlays(e.target.checked)} />
+                <span><b>Send what is played in Plex apps too</b><br />
+                  <span className="muted small">Turn this off if someone else watches on your Plex account: then only what this profile plays in Plexodus goes to Trakt.</span>
+                </span>
+              </label>
               <div className="form-actions">
                 <button className="btn glass" onClick={t.syncNow} disabled={t.busy}>Sync now</button>
                 <button className="btn glass" onClick={() => (confirmUnlink ? (setConfirmUnlink(false), t.unlink()) : setConfirmUnlink(true))}>
@@ -94,6 +101,7 @@ export default function TraktSettings() {
           {t.error && <div className="err">{t.error}</div>}
         </div>
       </section>
+      {acct && <SentToTrakt />}
       {info.canSetUp && (!info.configured || info.appSource === "settings") && (
         <section className="settings-section">
           <h2>Trakt API app</h2>
@@ -118,5 +126,100 @@ export default function TraktSettings() {
         </section>
       )}
     </>
+  );
+}
+
+const keyOf = (t: { kind: string; tmdb: number }) => `${t.kind}:${t.tmdb}`;
+
+/** What went to Trakt, title by title, with a way to take someone else's viewing back off. */
+function SentToTrakt() {
+  const [list, setList] = useState<TraktSentList>();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState("");
+  const [onlyPlex, setOnlyPlex] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    api.get<TraktSentList>("/api/trakt/sent").then(setList).catch((e) => setError((e as Error).message));
+  }, []);
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return (list?.sent ?? []).filter((t) => (!q || t.title.toLowerCase().includes(q)) && (!onlyPlex || t.inPlex === t.plays));
+  }, [list, filter, onlyPlex]);
+  if (!list) return error ? <div className="err">{error}</div> : null;
+
+  const toggle = (t: TraktSent) => {
+    const next = new Set(picked);
+    if (!next.delete(keyOf(t))) next.add(keyOf(t));
+    setPicked(next);
+    setMsg(undefined);
+  };
+  const remove = async () => {
+    const titles = list.sent.filter((t) => picked.has(keyOf(t))).map(({ kind, tmdb, title }) => ({ kind, tmdb, title }));
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await api.post<TraktSentList>("/api/trakt/sent/remove", { titles });
+      setList(r);
+      setPicked(new Set());
+      setMsg(`Removed ${titles.length} ${titles.length === 1 ? "title" : "titles"} (${(r.removed ?? 0).toLocaleString()} plays) from Trakt. They won't be sent again.`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  };
+  const allow = async (b: { kind: string; tmdb: number }) => setList(await api.post<TraktSentList>("/api/trakt/sent/allow", b));
+  const where = (t: TraktSent) => (t.inPlex === 0 ? "in Plexodus" : t.inPlex === t.plays ? "in Plex" : `${t.inPlex} in Plex, ${t.plays - t.inPlex} in Plexodus`);
+
+  return (
+    <section className="settings-section" data-testid="trakt-sent">
+      <h2>What went to Trakt</h2>
+      <div className="card form">
+        <p className="muted small" style={{ margin: 0 }}>
+          Every film and show Plexodus sent to your Trakt, latest first. Tick anything you didn't watch yourself and remove it:
+          all its plays come off Trakt and it is never sent again. Nothing changes in Plexodus.
+        </p>
+        <div className="path-row">
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a title" aria-label="Find a title" />
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={onlyPlex} onChange={(e) => setOnlyPlex(e.target.checked)} />
+          <span>Only show what was played in Plex apps</span>
+        </label>
+        <div className="trakt-sent-list">
+          {shown.map((t) => (
+            <label key={keyOf(t)} className="trakt-sent-row">
+              <input type="checkbox" checked={picked.has(keyOf(t))} onChange={() => toggle(t)} />
+              <span className="tx">
+                <b>{t.title}</b>{t.year ? <span className="muted"> ({t.year})</span> : null}
+                <span className="muted small">
+                  {t.kind === "movie" ? "Film" : `${t.plays} ${t.plays === 1 ? "episode play" : "episode plays"}`}, played {where(t)}, last {new Date(t.last * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+                </span>
+              </span>
+            </label>
+          ))}
+          {!shown.length && <div className="muted small">{list.sent.length ? "No titles match." : "Nothing has been sent yet."}</div>}
+        </div>
+        {msg && <div className="ok">{msg}</div>}
+        {error && <div className="err">{error}</div>}
+        <div className="form-actions">
+          <button className="btn primary" disabled={!picked.size || busy} onClick={remove}>
+            {busy ? "Removing…" : picked.size ? `Remove ${picked.size} from Trakt` : "Remove from Trakt"}
+          </button>
+        </div>
+        {list.blocked.length > 0 && (
+          <div data-testid="trakt-blocked">
+            <div><b>Never sent to Trakt</b></div>
+            {list.blocked.map((b) => (
+              <div key={keyOf(b)} className="trakt-sent-row">
+                <span className="tx"><b>{b.title || `${b.kind} ${b.tmdb}`}</b></span>
+                <button className="btn glass sm" onClick={() => allow(b)}>Send again</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

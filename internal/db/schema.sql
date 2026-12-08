@@ -456,3 +456,15 @@ CREATE TABLE IF NOT EXISTS trakt_pushed (
     state      TEXT NOT NULL,
     at         INTEGER NOT NULL
 );
+
+-- Films and shows a profile never sends to Trakt: someone else in the
+-- house watched them (on a shared Plex account, say). kind: movie | show;
+-- tmdb is the film's or the show's TMDB id.
+CREATE TABLE IF NOT EXISTS trakt_blocked (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind    TEXT NOT NULL,
+    tmdb    INTEGER NOT NULL,
+    title   TEXT NOT NULL DEFAULT '',
+    at      INTEGER NOT NULL,
+    PRIMARY KEY (user_id, kind, tmdb)
+) WITHOUT ROWID;

@@ -29,6 +29,7 @@ type fakeTrakt struct {
 	activity  string
 	refreshes int
 	nextID    int64
+	removed   []string
 	challenge string
 	noDevice  bool     // refuse device codes, as for an app that must use PKCE
 	bodies    []string // every /oauth body
@@ -107,6 +108,16 @@ func (f *fakeTrakt) handler(t *testing.T) http.Handler {
 			}
 			f.activity = fmt.Sprint("changed", len(f.added))
 			fmt.Fprintf(w, `{"added":{"movies":%d,"episodes":%d},"not_found":{"movies":[],"shows":[]}}`, len(b.Movies), eps)
+		case "POST /sync/history/remove":
+			var b Titles
+			json.Unmarshal(body, &b)
+			for _, m := range b.Movies {
+				f.removed = append(f.removed, movieKey(m.IDs.TMDB))
+			}
+			for _, sh := range b.Shows {
+				f.removed = append(f.removed, fmt.Sprintf("s:%d", sh.IDs.TMDB))
+			}
+			fmt.Fprint(w, `{"deleted":{"movies":1,"episodes":2}}`)
 		case "POST /scrobble/start", "POST /scrobble/pause", "POST /scrobble/stop":
 			var sc Scrobble
 			json.Unmarshal(body, &sc)
@@ -451,5 +462,71 @@ func TestPasteLink(t *testing.T) {
 	}
 	if a := s.Account(ctx, 1); a == nil || a.Username != "dan" || s.PendingLink(1) != nil {
 		t.Fatalf("account = %+v", a)
+	}
+}
+
+// Someone else's show comes off Trakt and is never sent again, plays made
+// in Plex apps can be held back, and a title can be allowed again.
+func TestRemoveAndBlock(t *testing.T) {
+	d, f, s := setup(t)
+	ctx := context.Background()
+	T := int64(1_700_000_000)
+	d.W.Exec(`UPDATE items SET title = 'Late Night' WHERE id = 10`)
+	d.W.Exec(`INSERT INTO watch_history(id, user_id, item_id, watched_at, source) VALUES
+		(1, 1, 12, ?, 'plex'), (2, 1, 13, ?, 'plex'), (3, 1, 1, ?, 'plexodus')`, T, T+day, T+2*day)
+	link(t, s)
+	s.Sync(ctx, 1)
+	sent, blocked, err := s.Sent(ctx, 1)
+	if err != nil || len(sent) != 2 || len(blocked) != 0 {
+		t.Fatalf("sent %+v blocked %+v err %v", sent, blocked, err)
+	}
+	if sent[0].Kind != "movie" || sent[0].TMDB != 10 || sent[0].InPlex != 0 ||
+		sent[1].Kind != "show" || sent[1].TMDB != 20 || sent[1].Title != "Late Night" || sent[1].Plays != 2 || sent[1].InPlex != 2 {
+		t.Fatalf("sent = %+v", sent)
+	}
+	n, err := s.Remove(ctx, 1, []BlockedTitle{{Kind: "show", TMDB: 20, Title: "Late Night"}})
+	if err != nil || n != 3 || fmt.Sprint(f.removed) != "[s:20]" {
+		t.Fatalf("removed %d %v, err %v", n, f.removed, err)
+	}
+	sent, blocked, _ = s.Sent(ctx, 1)
+	if len(sent) != 1 || len(blocked) != 1 || blocked[0].Title != "Late Night" {
+		t.Fatalf("after: sent %+v blocked %+v", sent, blocked)
+	}
+	if a := s.Account(ctx, 1); a.Status.OnTrakt != 1 {
+		t.Errorf("on Trakt = %d, want 1", a.Status.OnTrakt)
+	}
+	// A new play of the show, by sync or as it finishes, says nothing to Trakt.
+	sends := len(f.added)
+	d.W.Exec(`INSERT INTO watch_history(id, user_id, item_id, watched_at, source) VALUES (4, 1, 14, ?, 'plex')`, s.now())
+	s.scrobble(ctx, playing{1, 14, 50, "playing", false})
+	s.scrobble(ctx, playing{1, 14, 95, "playing", true})
+	s.Sync(ctx, 1)
+	if len(f.added) != sends || len(f.scrobbles) != 0 {
+		t.Errorf("a blocked show was sent: %+v %v", f.added[sends:], f.scrobbles)
+	}
+	// Plays made in Plex held back: a film played in Plex waits.
+	a := s.Account(ctx, 1)
+	if !a.PlexPlays {
+		t.Fatal("Plex plays should be sent by default")
+	}
+	s.SetPlexPlays(ctx, 1, false)
+	d.W.Exec(`INSERT INTO watch_history(id, user_id, item_id, watched_at, source) VALUES (5, 1, 3, ?, 'plex')`, T+9*day)
+	s.Sync(ctx, 1)
+	if len(f.added) != sends {
+		t.Errorf("a Plex play was sent with Plex plays off: %+v", f.added[sends:])
+	}
+	s.SetPlexPlays(ctx, 1, true)
+	s.Sync(ctx, 1)
+	if len(f.added) != sends+1 || len(f.added[sends].Movies) != 1 || len(f.added[sends].Shows) != 0 {
+		t.Fatalf("with Plex plays on again: %+v", f.added[sends:])
+	}
+	// Allowed again: the show's plays go back.
+	if err := s.Allow(ctx, 1, BlockedTitle{Kind: "show", TMDB: 20}); err != nil {
+		t.Fatal(err)
+	}
+	s.Sync(ctx, 1)
+	last := f.added[len(f.added)-1]
+	if len(last.Shows) != 1 || len(last.Shows[0].Seasons[0].Episodes) != 3 {
+		t.Errorf("after allowing: %+v", last)
 	}
 }
