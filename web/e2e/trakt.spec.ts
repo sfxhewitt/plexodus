@@ -17,7 +17,7 @@ test("web: link with a code, then status, the two-way switch and unlink", async 
   await expect(page.getByTestId("trakt-status")).toContainText("2,554 plays from Plexodus are on Trakt, and 120 plays came from Trakt.");
   await expect(page.getByTestId("trakt-status")).toContainText("2 plays will be sent once their titles are matched.");
   await page.screenshot({ path: info.outputPath("web-trakt-linked.png") });
-  const pull = box.getByRole("checkbox");
+  const pull = box.getByRole("checkbox", { name: /Also bring in/ });
   await expect(pull).toBeChecked();
   await pull.click();
   await expect(pull).not.toBeChecked();
@@ -40,6 +40,28 @@ test("web: when the code isn't accepted, sign in with a link and paste Trakt's c
   await box.getByLabel("Code from Trakt").fill("PASTED");
   await box.getByRole("button", { name: "Link", exact: true }).click();
   await expect(box).toContainText("Linked to daniel", { timeout: 15_000 });
+});
+
+test("web: someone else's show comes off Trakt and can be sent again", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await page.goto("/settings/trakt?tv=0");
+  await page.getByTestId("trakt").getByRole("button", { name: "Link Trakt account" }).click();
+  const sent = page.getByTestId("trakt-sent");
+  await expect(sent).toBeVisible({ timeout: 15_000 });
+  await expect(sent.locator(".trakt-sent-list .trakt-sent-row")).toHaveCount(3);
+  await sent.getByText("Only show what was played in Plex apps").click();
+  await expect(sent.locator(".trakt-sent-list .trakt-sent-row")).toHaveCount(1);
+  await sent.getByText("Late Night with Seth Meyers").click();
+  await page.screenshot({ path: info.outputPath("web-trakt-sent.png"), fullPage: true });
+  await sent.getByRole("button", { name: "Remove 1 from Trakt" }).click();
+  await expect(sent).toContainText("Removed 1 title (41 plays) from Trakt");
+  await expect(page.getByTestId("trakt-blocked")).toContainText("Late Night with Seth Meyers");
+  await page.getByTestId("trakt-blocked").getByRole("button", { name: "Send again" }).click();
+  await expect(page.getByTestId("trakt-blocked")).toHaveCount(0);
+  const plex = page.getByTestId("trakt").getByRole("checkbox", { name: /Send what is played in Plex apps too/ });
+  await expect(plex).toBeChecked();
+  await plex.click();
+  await expect(plex).not.toBeChecked();
 });
 
 test("TV: the code to type on a phone, then linked", async ({ page, openTv }, info) => {

@@ -59,7 +59,9 @@ type Account struct {
 	Username string `json:"username"`
 	LinkedAt int64  `json:"linkedAt"`
 	Pull     bool   `json:"pull"`
-	Status   Status `json:"status"`
+	// PlexPlays: plays made in Plex apps are sent too.
+	PlexPlays bool   `json:"plexPlays"`
+	Status    Status `json:"status"`
 }
 
 // Syncer keeps every linked profile in step with Trakt.
@@ -395,8 +397,8 @@ func (s *Syncer) SetPull(ctx context.Context, uid int64, on bool) error {
 func (s *Syncer) Account(ctx context.Context, uid int64) *Account {
 	var a Account
 	var raw string
-	if err := s.db.R.QueryRowContext(ctx, `SELECT username, linked_at, pull, status FROM trakt_accounts WHERE user_id = ?`, uid).
-		Scan(&a.Username, &a.LinkedAt, &a.Pull, &raw); err != nil {
+	if err := s.db.R.QueryRowContext(ctx, `SELECT username, linked_at, pull, plex_plays, status FROM trakt_accounts WHERE user_id = ?`, uid).
+		Scan(&a.Username, &a.LinkedAt, &a.Pull, &a.PlexPlays, &raw); err != nil {
 		return nil
 	}
 	json.Unmarshal([]byte(raw), &a.Status)
@@ -410,6 +412,9 @@ func (s *Syncer) Account(ctx context.Context, uid int64) *Account {
 			var state string
 			var n int
 			if rows.Scan(&state, &n) == nil {
+				if state == "blocked" {
+					continue
+				}
 				if state == "notfound" {
 					a.Status.NotFound += n
 				} else {
@@ -738,7 +743,8 @@ func (s *Syncer) push(ctx context.Context, c *Client, token string, uid int64, s
 	}
 	rows, err := s.db.R.QueryContext(ctx, `SELECT h.id, h.watched_at, `+refSQL+`
 		FROM watch_history h JOIN items i ON i.id = h.item_id`+refJoin+`
-		WHERE h.user_id = ? AND h.source != 'trakt'
+		WHERE h.user_id = ?1 AND h.source != 'trakt'
+			AND (h.source = 'plexodus' OR (SELECT plex_plays FROM trakt_accounts WHERE user_id = ?1) = 1)
 			AND NOT EXISTS (SELECT 1 FROM trakt_pushed p WHERE p.history_id = h.id)
 		ORDER BY h.watched_at, h.id`, uid)
 	if err != nil {
@@ -763,6 +769,10 @@ func (s *Syncer) push(ctx context.Context, c *Client, token string, uid int64, s
 	}
 	if len(todo) == 0 {
 		return nil
+	}
+	blocked, err := s.blocked(ctx, uid)
+	if err != nil {
+		return err
 	}
 	// When each title was played according to Trakt, to leave out plays it has.
 	have := map[ref][]int64{}
@@ -874,6 +884,10 @@ func (s *Syncer) push(ctx context.Context, c *Client, token string, uid int64, s
 	for _, r := range todo {
 		if !r.ref.ok() {
 			st.NoID++
+			continue
+		}
+		if blocked[r.ref.title()] {
+			dups[r.id] = "blocked"
 			continue
 		}
 		if has(r.ref, r.at) {
@@ -1006,6 +1020,16 @@ func (s *Syncer) scrobble(ctx context.Context, p playing) {
 		s.mu.Unlock()
 	}
 	se.seen, se.pct = now, p.pct
+	if se.ref.ok() {
+		// Never sent for this profile: say nothing about it to Trakt. The
+		// sync marks its play as dealt with.
+		if b, err := s.blocked(ctx, p.uid); err == nil && b[se.ref.title()] {
+			if p.finished {
+				s.Kick()
+			}
+			return
+		}
+	}
 	if !se.ref.ok() {
 		if p.finished {
 			s.Kick()
@@ -1071,4 +1095,194 @@ func (s *Syncer) reap(ctx context.Context) {
 			s.send(ctx, uid, "pause", se.ref, se.pct)
 		}
 	}
+}
+
+// ---- what was sent, and taking it back ----
+
+// titleKey names a whole film or show: kind is movie | show.
+type titleKey struct {
+	kind string
+	tmdb int64
+}
+
+func (r ref) title() titleKey {
+	if r.season == -1 {
+		return titleKey{"movie", r.tmdb}
+	}
+	return titleKey{"show", r.tmdb}
+}
+
+func (s *Syncer) blocked(ctx context.Context, uid int64) (map[titleKey]bool, error) {
+	rows, err := s.db.R.QueryContext(ctx, `SELECT kind, tmdb FROM trakt_blocked WHERE user_id = ?`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[titleKey]bool{}
+	for rows.Next() {
+		var k titleKey
+		if err := rows.Scan(&k.kind, &k.tmdb); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
+}
+
+// SetPlexPlays chooses whether plays made in Plex apps go to Trakt.
+func (s *Syncer) SetPlexPlays(ctx context.Context, uid int64, on bool) error {
+	_, err := s.db.W.ExecContext(ctx, `UPDATE trakt_accounts SET plex_plays = ? WHERE user_id = ?`, on, uid)
+	if err == nil && on {
+		s.Kick()
+	}
+	return err
+}
+
+// SentTitle is a film or show with plays of this profile on Trakt.
+type SentTitle struct {
+	Kind  string `json:"kind"` // movie | show
+	TMDB  int64  `json:"tmdb"`
+	Title string `json:"title"`
+	Year  int    `json:"year,omitempty"`
+	Plays int    `json:"plays"`
+	// InPlex of those plays were made in a Plex app, the rest in Plexodus.
+	InPlex int   `json:"inPlex"`
+	Last   int64 `json:"last"` // unix seconds, latest play
+}
+
+// BlockedTitle is a film or show this profile never sends to Trakt.
+type BlockedTitle struct {
+	Kind  string `json:"kind"`
+	TMDB  int64  `json:"tmdb"`
+	Title string `json:"title"`
+}
+
+// Sent lists the films and shows whose plays Plexodus sent to the profile's
+// Trakt (or found there already), latest play first, and the ones it never
+// sends.
+func (s *Syncer) Sent(ctx context.Context, uid int64) ([]SentTitle, []BlockedTitle, error) {
+	rows, err := s.db.R.QueryContext(ctx, `SELECT CASE WHEN i.kind = 'movie' THEN 'movie' ELSE 'show' END AS k,
+			COALESCE(CASE WHEN i.kind = 'movie' THEN i.tmdb_id ELSE sh.tmdb_id END, 0) AS t,
+			MAX(CASE WHEN i.kind = 'movie' THEN i.title ELSE sh.title END),
+			MAX(COALESCE(CASE WHEN i.kind = 'movie' THEN i.year ELSE sh.year END, 0)),
+			COUNT(*), SUM(h.source != 'plexodus'), MAX(h.watched_at)
+		FROM trakt_pushed p JOIN watch_history h ON h.id = p.history_id
+		JOIN items i ON i.id = h.item_id`+refJoin+`
+		WHERE h.user_id = ? AND p.state IN ('sent', 'scrobbled', 'dup')
+		GROUP BY k, t HAVING t > 0 ORDER BY MAX(h.watched_at) DESC`, uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	sent := []SentTitle{}
+	for rows.Next() {
+		var t SentTitle
+		if err := rows.Scan(&t.Kind, &t.TMDB, &t.Title, &t.Year, &t.Plays, &t.InPlex, &t.Last); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		sent = append(sent, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	brows, err := s.db.R.QueryContext(ctx, `SELECT kind, tmdb, title FROM trakt_blocked WHERE user_id = ? ORDER BY title`, uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer brows.Close()
+	blocked := []BlockedTitle{}
+	for brows.Next() {
+		var b BlockedTitle
+		if err := brows.Scan(&b.Kind, &b.TMDB, &b.Title); err != nil {
+			return nil, nil, err
+		}
+		blocked = append(blocked, b)
+	}
+	return sent, blocked, brows.Err()
+}
+
+// pushedOf selects the trakt_pushed rows of a profile's plays of one title.
+const pushedOf = `history_id IN (SELECT h.id FROM watch_history h JOIN items i ON i.id = h.item_id` + refJoin + `
+	WHERE h.user_id = ?1 AND ((?2 = 'movie' AND i.kind = 'movie' AND i.tmdb_id = ?3)
+		OR (?2 = 'show' AND i.kind = 'episode' AND sh.tmdb_id = ?3)))`
+
+// Remove takes every play of the given films and shows out of the profile's
+// Trakt history and stops sending them: for what someone else watched.
+// Nothing changes in Plexodus. It returns how many plays Trakt removed.
+func (s *Syncer) Remove(ctx context.Context, uid int64, titles []BlockedTitle) (int, error) {
+	c := s.client(ctx)
+	if !c.Configured() {
+		return 0, errors.New("Trakt isn't set up on this server")
+	}
+	var t Titles
+	var keep []BlockedTitle
+	for _, b := range titles {
+		switch {
+		case b.TMDB <= 0:
+		case b.Kind == "movie":
+			t.Movies = append(t.Movies, TitleRef{IDs{TMDB: b.TMDB}})
+			keep = append(keep, b)
+		case b.Kind == "show":
+			t.Shows = append(t.Shows, TitleRef{IDs{TMDB: b.TMDB}})
+			keep = append(keep, b)
+		}
+	}
+	if len(keep) == 0 {
+		return 0, errors.New("nothing chosen")
+	}
+	// Blocked first, so a play finishing meanwhile isn't sent after all.
+	now := s.now()
+	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
+		for _, b := range keep {
+			if _, err := tx.Exec(`INSERT INTO trakt_blocked(user_id, kind, tmdb, title, at) VALUES(?, ?, ?, ?, ?)
+				ON CONFLICT(user_id, kind, tmdb) DO UPDATE SET title = excluded.title`, uid, b.Kind, b.TMDB, b.Title, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	token, err := s.token(ctx, c, uid)
+	if err != nil {
+		return 0, err
+	}
+	n, err := c.RemoveHistory(ctx, token, t)
+	if err != nil {
+		return 0, err
+	}
+	err = s.db.Tx(ctx, func(tx *sql.Tx) error {
+		for _, b := range keep {
+			if _, err := tx.Exec(`UPDATE trakt_pushed SET state = 'blocked', at = ?4 WHERE `+pushedOf, uid, b.Kind, b.TMDB, now); err != nil {
+				return err
+			}
+			q := `DELETE FROM trakt_plays WHERE user_id = ? AND tmdb = ? AND season >= 0`
+			if b.Kind == "movie" {
+				q = `DELETE FROM trakt_plays WHERE user_id = ? AND tmdb = ? AND season = -1`
+			}
+			if _, err := tx.Exec(q, uid, b.TMDB); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	log.Printf("trakt: profile %d: took %d titles (%d plays) off Trakt and stopped sending them", uid, len(keep), n)
+	return n, err
+}
+
+// Allow sends a film or show to Trakt again, with its past plays.
+func (s *Syncer) Allow(ctx context.Context, uid int64, b BlockedTitle) error {
+	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM trakt_blocked WHERE user_id = ? AND kind = ? AND tmdb = ?`, uid, b.Kind, b.TMDB); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM trakt_pushed WHERE state = 'blocked' AND `+pushedOf, uid, b.Kind, b.TMDB)
+		return err
+	})
+	if err == nil {
+		s.Kick()
+	}
+	return err
 }

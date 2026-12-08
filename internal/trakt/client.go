@@ -431,6 +431,30 @@ func (c *Client) AddHistory(ctx context.Context, token string, b HistoryBatch) (
 	return out, err
 }
 
+// Titles names whole films and shows by TMDB id.
+type Titles struct {
+	Movies []TitleRef `json:"movies,omitempty"`
+	Shows  []TitleRef `json:"shows,omitempty"`
+}
+
+// TitleRef is one film or show.
+type TitleRef struct {
+	IDs IDs `json:"ids"`
+}
+
+// RemoveHistory takes every play of the films and shows out of the
+// account's history, and returns how many plays went.
+func (c *Client) RemoveHistory(ctx context.Context, token string, t Titles) (int, error) {
+	var out struct {
+		Deleted struct {
+			Movies   int `json:"movies"`
+			Episodes int `json:"episodes"`
+		} `json:"deleted"`
+	}
+	_, err := c.do(ctx, "POST", "/sync/history/remove", token, t, &out)
+	return out.Deleted.Movies + out.Deleted.Episodes, err
+}
+
 // Scrobble is what is playing: a film, or an episode of a show.
 type Scrobble struct {
 	Movie *struct {

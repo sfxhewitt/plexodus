@@ -99,7 +99,8 @@ func (s *Server) handleTraktUnlink(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTraktPut(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Pull *bool `json:"pull"`
+		Pull      *bool `json:"pull"`
+		PlexPlays *bool `json:"plexPlays"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, 400, err.Error())
@@ -107,6 +108,12 @@ func (s *Server) handleTraktPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Pull != nil {
 		if err := s.trakt.SetPull(r.Context(), currentUser(r).ID, *body.Pull); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if body.PlexPlays != nil {
+		if err := s.trakt.SetPlexPlays(r.Context(), currentUser(r).ID, *body.PlexPlays); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -144,4 +151,48 @@ func (s *Server) handleTraktApp(w http.ResponseWriter, r *http.Request) {
 	s.db.SetSetting(r.Context(), "trakt_client_secret", secret)
 	s.trakt.Kick()
 	s.handleTraktGet(w, r)
+}
+
+// handleTraktSent lists the films and shows this profile's plays went to
+// Trakt for, and the ones it never sends.
+func (s *Server) handleTraktSent(w http.ResponseWriter, r *http.Request) {
+	sent, blocked, err := s.trakt.Sent(r.Context(), currentUser(r).ID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"sent": sent, "blocked": blocked})
+}
+
+// handleTraktRemove takes whole films and shows off the profile's Trakt
+// history and stops sending them.
+func (s *Server) handleTraktRemove(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Titles []trakt.BlockedTitle `json:"titles"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	n, err := s.trakt.Remove(r.Context(), currentUser(r).ID, body.Titles)
+	if err != nil {
+		writeErr(w, 502, err.Error())
+		return
+	}
+	sent, blocked, _ := s.trakt.Sent(r.Context(), currentUser(r).ID)
+	writeJSON(w, map[string]any{"removed": n, "sent": sent, "blocked": blocked})
+}
+
+// handleTraktAllow sends a film or show to Trakt again.
+func (s *Server) handleTraktAllow(w http.ResponseWriter, r *http.Request) {
+	var body trakt.BlockedTitle
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := s.trakt.Allow(r.Context(), currentUser(r).ID, body); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.handleTraktSent(w, r)
 }
