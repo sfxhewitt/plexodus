@@ -171,6 +171,13 @@ func TestScaleSearch(t *testing.T) {
 	s, u := scaleServer(t)
 	s.cfg = &config.Config{}
 	s.claude = ask.NewClaude("", "")
+	// What typing a title sends, letter by letter: films and shows only.
+	for _, q := range []string{"t", "th", "the", "a", "s", "w9", "the+w", "about+t", "w900+w901+w9"} {
+		var res struct{ Movies, Shows []Card }
+		start := time.Now()
+		call(t, s, u, s.handleSearch, "GET", "/api/search?part=titles&q="+q, "", nil, &res)
+		t.Logf("typing %q took %s (%d films, %d shows)", q, time.Since(start), len(res.Movies), len(res.Shows))
+	}
 	for _, q := range []string{"About+time", "time", "the", "abo", "family", "something+like+about+time", "w900+w901"} {
 		for i := 0; i < 2; i++ {
 			var res struct{ Movies, Shows, Episodes []Card }

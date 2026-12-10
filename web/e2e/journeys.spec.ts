@@ -207,6 +207,54 @@ test("search: ask in plain English", async ({ page, openTv }, info) => {
   await expect(page.locator(".tv-ask-title")).toHaveCount(0);
 });
 
+test("search: a typed title shows at once and Enter goes to it, without asking in plain English", async ({ page, openTv }, info) => {
+  let asks = 0;
+  await openTv("/search");
+  // A slow plain-English answer: titles must never wait on it.
+  await page.route("**/api/ask*", async (route) => {
+    asks++;
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.fallback();
+  });
+  await waitForFocus(page, "k-a");
+  // Four words, as a remote's own keyboard or voice search types them.
+  await page.locator('[data-fk="input"]').fill("The Orchid Thief's Son");
+  await expect(page.locator("#sr-movies, [data-group=sr-movies]").first()).toBeVisible();
+  await page.locator('[data-fk="input"]').press("Enter");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest<HTMLElement>("[data-group]")?.dataset.group)).toBe("sr-movies");
+  expect(asks, "Enter on a title that matches doesn't ask Claude").toBe(0);
+  await expect(page).not.toHaveURL(/ask=1/);
+  await snap(page, info, "01 title");
+
+  // Asked on purpose: the matching titles stay on screen while the answer is on its way.
+  await page.locator('[data-fk="k-ask"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Finding titles that fit")).toBeVisible();
+  await expect(page.locator("[data-group=sr-movies]").first()).toBeVisible();
+  await snap(page, info, "02 asking");
+  await expect(page.locator(".tv-ask-title")).toBeVisible();
+  await expect(page.locator("[data-group=sr-movies]").first()).toBeVisible();
+
+  // Text that matches no title and reads like a request is still asked on Enter.
+  await page.locator('[data-fk="input"]').fill("funny shows I haven't started");
+  await page.locator('[data-fk="input"]').press("Enter");
+  await expect(page.locator(".tv-ask-title")).toHaveText(/funny shows/);
+});
+
+test("search: results stay up between letters", async ({ page, openTv }) => {
+  await openTv("/search?q=ha");
+  await expect(page.locator(".tv-row")).not.toHaveCount(0);
+  // The next letter's answer is held back: the rows already showing must not blank.
+  await page.route("**/api/search*", async (route) => {
+    await new Promise((r) => setTimeout(r, 800));
+    await route.fallback();
+  });
+  await page.locator('[data-fk="k-r"]').focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  await expect(page.locator(".tv-row")).not.toHaveCount(0);
+});
+
 test("settings", async ({ page, openTv }, info) => {
   await openTv("/settings");
   // Categories down the left, starting on Account with its settings showing.
