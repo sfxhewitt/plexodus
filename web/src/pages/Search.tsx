@@ -2,23 +2,23 @@ import { useSearchParams } from "react-router-dom";
 import { AskResult, Card, looksLikeQuestion } from "../api";
 import { LandscapeCard, PosterCard } from "../components/Cards";
 import { Sparkle } from "../components/Icons";
-import { useApi, useDebounced } from "../hooks";
+import { useApi, useDebounced, useLiveApi } from "../hooks";
 
 type Results = { movies: Card[]; shows: Card[]; episodes: Card[] };
 
 export default function Search() {
   const [params, setParams] = useSearchParams();
-  const q = useDebounced(params.get("q") || "", 150);
+  const q = useDebounced(params.get("q") || "", 60);
   // Not until q has caught up with what was typed: Enter straight after
   // typing must not ask about the half-typed text first.
   const asking = params.get("ask") === "1" && !!q.trim() && q === (params.get("q") || "");
   // Films and shows first; episodes (far more of them to look through)
   // follow on their own so they never hold the titles up.
-  const { data: titles, error } = useApi<Results>(q ? `/api/search?q=${encodeURIComponent(q)}&part=titles` : null);
-  const { data: eps, error: epsError } = useApi<Results>(q && !asking ? `/api/search?q=${encodeURIComponent(q)}&part=episodes` : null);
+  const { data: titles, fresh: titlesIn, error } = useLiveApi<Results>(q ? `/api/search?q=${encodeURIComponent(q)}&part=titles` : null);
+  const { data: eps, fresh: epsIn, error: epsError } = useLiveApi<Results>(q && !asking ? `/api/search?q=${encodeURIComponent(q)}&part=episodes` : null);
   const data = titles && { ...titles, episodes: eps?.episodes ?? [] };
   const titleHits = data && data.movies.length + data.shows.length + data.episodes.length;
-  const empty = data && (eps || epsError) && !titleHits && !asking;
+  const empty = data && titlesIn && (epsIn || epsError) && !titleHits && !asking;
   const ask = () => setParams({ q, ask: "1" }, { replace: true });
 
   return (

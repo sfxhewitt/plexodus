@@ -909,8 +909,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		go func() { epCh <- s.searchEpisodes(r.WithContext(epCtx), q, 20) }()
 	}
 	if part != "episodes" {
+		// Collections are looked up alongside, not after.
+		colCh := make(chan []CollectionCard, 1)
+		go func() { colCh <- s.searchCollections(r, raw) }()
 		res["movies"], res["shows"] = s.searchTitles(r, raw, q, 40)
-		res["collections"] = s.searchCollections(r, raw)
+		res["collections"] = <-colCh
 	}
 	titled := time.Since(start)
 	switch part {
@@ -934,19 +937,16 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 // searchTitles finds films and shows, best match first: a title that is
-// exactly what was typed, then titles starting with it, then the rest by
-// relevance (title matches outrank plot-summary matches).
+// exactly what was typed, then titles starting with it, then other titles
+// containing it, then plot-summary matches.
+//
+// It runs on every letter typed, so names are looked through first, on
+// their own: a letter or a common word is in nearly every plot summary, and
+// ranking all of those is what takes the time. Summaries are only read when
+// the names alone don't fill the page.
 func (s *Server) searchTitles(r *http.Request, raw, match string, limit int) (movies, shows []Card) {
 	movies, shows = []Card{}, []Card{}
 	fts := s.db.TitleFTS()
-	rows, err := s.db.R.QueryContext(r.Context(), `SELECT i.id, i.kind, i.title, COALESCE(i.original_title, '')
-		FROM (SELECT rowid, bm25(`+fts+`, 10.0, 5.0, 1.0) AS score FROM `+fts+` WHERE `+fts+` MATCH ?1 ORDER BY score LIMIT 400) f
-		JOIN items i ON i.id = f.rowid`+aclJoin(currentUser(r), "i")+`
-		WHERE i.kind IN ('movie', 'show') ORDER BY f.score`, match)
-	if err != nil {
-		log.Printf("search: %q failed: %v", raw, err)
-		return
-	}
 	type hit struct {
 		id   int64
 		kind string
@@ -954,32 +954,60 @@ func (s *Server) searchTitles(r *http.Request, raw, match string, limit int) (mo
 	}
 	want := normTitle(raw)
 	var hits []hit
-	for rows.Next() {
-		var h hit
-		var t, ot string
-		if rows.Scan(&h.id, &h.kind, &t, &ot) != nil {
-			continue
+	seen := map[int64]bool{}
+	n := map[string]int{}
+	const scan = 400
+	find := func(match string, base int) (int, error) {
+		rows, err := s.db.R.QueryContext(r.Context(), `SELECT i.id, i.kind, i.title, COALESCE(i.original_title, '')
+			FROM (SELECT rowid, bm25(`+fts+`, 10.0, 5.0, 1.0) AS score FROM `+fts+` WHERE `+fts+` MATCH ?1 ORDER BY score LIMIT ?2) f
+			JOIN items i ON i.id = f.rowid`+aclJoin(currentUser(r), "i")+`
+			WHERE i.kind IN ('movie', 'show') ORDER BY f.score`, match, scan)
+		if err != nil {
+			return 0, err
 		}
-		nt, no := normTitle(t), normTitle(ot)
-		switch {
-		case want == "":
-			h.tier = 2
-		case nt == want || no == want:
-			h.tier = 0
-		case strings.HasPrefix(nt, want) || strings.HasPrefix(no, want):
-			h.tier = 1
-		default:
-			h.tier = 2
+		defer rows.Close()
+		got := 0
+		for rows.Next() {
+			got++
+			var h hit
+			var t, ot string
+			if rows.Scan(&h.id, &h.kind, &t, &ot) != nil || seen[h.id] {
+				continue
+			}
+			seen[h.id] = true
+			nt, no := normTitle(t), normTitle(ot)
+			switch {
+			case want == "":
+				h.tier = 2
+			case nt == want || no == want:
+				h.tier = 0
+			case strings.HasPrefix(nt, want) || strings.HasPrefix(no, want):
+				h.tier = 1
+			default:
+				h.tier = 2
+			}
+			h.tier += base
+			n[h.kind]++
+			hits = append(hits, h)
 		}
-		hits = append(hits, h)
+		return got, rows.Err()
 	}
-	rows.Close()
+	// Plenty of names match (a letter or two): that is the answer. Otherwise
+	// plot summaries fill whichever of films and shows is short.
+	named, err := find(`{title original_title} : (`+match+`)`, 0)
+	if err == nil && named < scan && (n["movie"] < limit || n["show"] < limit) {
+		_, err = find(match, 3)
+	}
+	if err != nil && len(hits) == 0 {
+		log.Printf("search: %q failed: %v", raw, err)
+		return
+	}
 	sort.SliceStable(hits, func(a, b int) bool { return hits[a].tier < hits[b].tier })
 	var ids []int64
-	n := map[string]int{}
+	kept := map[string]int{}
 	for _, h := range hits {
-		if n[h.kind] < limit {
-			n[h.kind]++
+		if kept[h.kind] < limit {
+			kept[h.kind]++
 			ids = append(ids, h.id)
 		}
 	}
