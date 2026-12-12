@@ -52,6 +52,8 @@ type Card struct {
 	Match int `json:"match,omitempty"`
 	// Note replaces the card's subtitle in smart rows ("Season 2 · 3 left").
 	Note string `json:"note,omitempty"`
+	// TMDB id, for telling two copies of one film from two films.
+	tmdb int64
 }
 
 // cardCols selects card fields from items alias i, with the user's watch
@@ -64,7 +66,7 @@ const cardCols = `i.id, i.library_id, i.kind, i.title, COALESCE(i.year, 0), COAL
 	CASE WHEN i.kind = 'show' THEN (SELECT COUNT(*) FROM items s JOIN items e ON e.parent_id = s.id WHERE s.parent_id = i.id
 		AND EXISTS (SELECT 1 FROM watch_state ws WHERE ws.user_id = ?1 AND ws.item_id = e.id AND ws.watched = 1)) ELSE 0 END,
 	CASE WHEN i.kind = 'episode' THEN COALESCE(i.overview, '') ELSE '' END,
-	EXISTS (SELECT 1 FROM watchlist wl WHERE wl.user_id = ?1 AND wl.item_id = i.id), i.rt_critic, i.rt_audience`
+	EXISTS (SELECT 1 FROM watchlist wl WHERE wl.user_id = ?1 AND wl.item_id = i.id), i.rt_critic, i.rt_audience, COALESCE(i.tmdb_id, 0)`
 
 const cardFrom = `FROM items i
 	LEFT JOIN watch_state w ON w.item_id = i.id AND w.user_id = ?1
@@ -79,7 +81,7 @@ func scanCards(rows *sql.Rows) ([]Card, error) {
 		var sn, en, rc, ra sql.NullInt64
 		if err := rows.Scan(&c.ID, &c.LibraryID, &c.Kind, &c.Title, &c.Year, &c.Poster, &c.Backdrop, &c.Logo, &c.Rating,
 			&c.Runtime, &sn, &en, &c.ParentID, &c.ShowID, &c.ShowTitle, &c.ShowPoster, &c.ShowBackdrop, &c.AddedAt,
-			&c.Position, &c.Duration, &c.Watched, &c.LeafCount, &c.ViewedLeaves, &c.Overview, &c.Watchlisted, &rc, &ra); err != nil {
+			&c.Position, &c.Duration, &c.Watched, &c.LeafCount, &c.ViewedLeaves, &c.Overview, &c.Watchlisted, &rc, &ra, &c.tmdb); err != nil {
 			return nil, err
 		}
 		if rc.Valid {
@@ -1025,7 +1027,47 @@ func (s *Server) searchTitles(r *http.Request, raw, match string, limit int) (mo
 			}
 		}
 	}
-	return
+	return oneCardPerFilm(movies), shows
+}
+
+// oneCardPerFilm folds copies of one film (the same film in "Movies" and
+// "Movies 4K") into a single card; its page offers every copy as a version.
+// Copies are told by TMDB id, or by title and year when a copy has none. The
+// copy kept is the first, unless another is the one being watched.
+func oneCardPerFilm(cards []Card) []Card {
+	out := cards[:0:0]
+	at := map[string]int{}
+	for _, c := range cards {
+		if c.Kind != "movie" {
+			out = append(out, c)
+			continue
+		}
+		byName := fmt.Sprintf("n|%s|%d", normTitle(c.Title), c.Year)
+		byID := fmt.Sprintf("t|%d", c.tmdb)
+		i, dup := at[byID]
+		if c.tmdb <= 0 || !dup {
+			// No id to go on, on one side or the other: same name and year.
+			if j, ok := at[byName]; ok && (c.tmdb <= 0 || out[j].tmdb <= 0) {
+				i, dup = j, true
+			} else if c.tmdb <= 0 {
+				dup = false
+			}
+		}
+		if dup {
+			if started := c.Position > 0 || c.Watched; started && out[i].Position == 0 && !out[i].Watched {
+				out[i] = c
+			}
+			continue
+		}
+		if c.tmdb > 0 {
+			at[byID] = len(out)
+		}
+		if _, ok := at[byName]; !ok {
+			at[byName] = len(out)
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // searchEpisodes finds episodes by their own title. (Plot summaries are
