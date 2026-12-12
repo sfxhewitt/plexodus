@@ -161,3 +161,30 @@ func TestSearchParts(t *testing.T) {
 		t.Errorf("whole search = %v %v %v", titles(res.Movies), titles(res.Shows), titles(res.Episodes))
 	}
 }
+
+// Two copies of one film (Movies and Movies 4K) are one search result, the
+// one being watched if either is; two different films of one name stay two.
+func TestSearchOneCardPerFilm(t *testing.T) {
+	s, u := testServer(t)
+	now := db.Now()
+	if _, err := s.db.W.Exec(`INSERT INTO items(id, library_id, kind, guid, title, sort_title, year, tmdb_id, added_at, updated_at) VALUES
+		(60, 1, 'movie', 'm60', 'Blue Valentine', 'blue valentine', 2010, 46705, ?1, ?1),
+		(61, 1, 'movie', 'm61', 'Blue Valentine', 'blue valentine', 2010, 46705, ?1, ?1),
+		(62, 1, 'movie', 'm62', 'Blue Valentine', 'blue valentine', 2010, NULL, ?1, ?1),
+		(63, 1, 'movie', 'm63', 'Blue Valentine', 'blue valentine', 2010, 999, ?1, ?1),
+		(64, 1, 'movie', 'm64', 'Blue Valentine', 'blue valentine', 1996, NULL, ?1, ?1)`, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.W.Exec(`INSERT INTO watch_state(user_id, item_id, position, duration, updated_at) VALUES(?, 61, 600, 6000, ?)`, u.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	var res searchResult
+	call(t, s, u, s.handleSearch, "GET", "/api/search?q=blue+valentine", "", nil, &res)
+	got := map[int64]bool{}
+	for _, c := range res.Movies {
+		got[c.ID] = true
+	}
+	if len(res.Movies) != 3 || !got[61] || !got[63] || !got[64] {
+		t.Errorf("movies = %+v", got)
+	}
+}
