@@ -817,3 +817,17 @@ body.sheet-open { overflow: hidden; }
 .trakt-sent-row:first-child { border-top: 0; }
 .trakt-sent-row input { flex: none; width: 1.2rem; height: 1.2rem; }
 .trakt-sent-row .tx { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+
+/* Search and Watchlist: titles that aren't in the library yet. */
+.upcoming-section { margin-top: 34px; }
+.upcoming-hint { margin: -6px 0 14px; }
+.upcoming-msg { min-height: 1.4em; margin-top: 12px; }
+.poster-card.upcoming { content-visibility: visible; }
+.poster-card.upcoming .poster-frame { position: relative; }
+.poster-card.upcoming.wanted .poster-frame img { filter: grayscale(0.5) brightness(0.8); }
+.upcoming-tag {
+  position: absolute; left: 8px; top: 8px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 7px;
+  background: rgba(5, 5, 10, 0.8); color: var(--teal); font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.upcoming-btn { margin-top: 8px; width: 100%; justify-content: center; gap: 6px; }
+.upcoming-btn.on { background: rgba(45, 212, 191, 0.16); color: var(--teal); border: 1px solid rgba(45, 212, 191, 0.4); }

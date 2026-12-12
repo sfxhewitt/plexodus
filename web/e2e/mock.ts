@@ -227,6 +227,8 @@ interface UserState {
   /** Removed from suggestions, in the order removed. */
   noSuggest: number[];
   watchlist: number[];
+  /** Titles not in the library that are on the Watchlist, by "kind:tmdbId". */
+  wanted?: Set<string>;
   /** Picks: never-show / must-have genres, and what was suggested, skipped or hidden. */
   genres: { exclude: string[]; require: string[] };
   shown: Set<number>;
@@ -423,6 +425,13 @@ const LEVELS = [
   { maxAge: 0, label: "Little kids", detail: "G, TV-Y, TV-G, U" },
   { maxAge: 8, label: "Kids", detail: "Up to PG, TV-Y7, TV-PG" },
   { maxAge: 14, label: "Teens", detail: "Up to PG-13, TV-14, 12A" },
+];
+
+/** Titles TMDB knows that the mock library doesn't have: one with a date, one without, one already out. */
+export const UPCOMING = [
+  { tmdbId: 9001, kind: "movie", title: "Home Sweet Home", year: 2099, releaseDate: "2099-03-05", poster: "/up1.jpg", overview: "A couple move to the country." },
+  { tmdbId: 9002, kind: "movie", title: "Home Again Someday", poster: "/up2.jpg" },
+  { tmdbId: 9003, kind: "show", title: "Homeward", year: 2019, releaseDate: "2019-06-01", poster: "/up3.jpg" },
 ];
 
 export async function mockServer(page: Page, opts: MockOptions = {}) {
@@ -654,6 +663,17 @@ addEventListener("message", function (e) {
       const c = byId.get(Number(mm[1]));
       return c ? json(route, { ...detail(c), watchlisted: st.watchlist.includes(c.id) }) : json(route, { error: "not found" }, 404);
     }
+    if (p === "/api/search/upcoming") {
+      const q = (u.searchParams.get("q") || "").toLowerCase();
+      return json(route, { items: UPCOMING.filter((x) => x.title.toLowerCase().includes(q)).map((x) => ({ ...x, wanted: !!st.wanted?.has(`${x.kind}:${x.tmdbId}`) })) });
+    }
+    if (p === "/api/wanted" && m === "POST") {
+      const b = route.request().postDataJSON();
+      st.wanted ||= new Set();
+      if (b.on) st.wanted.add(`${b.kind}:${b.tmdbId}`);
+      else st.wanted.delete(`${b.kind}:${b.tmdbId}`);
+      return json(route, { ok: true });
+    }
     if (p === "/api/search") {
       const q = (u.searchParams.get("q") || "").toLowerCase();
       const hit = (c: Card) => c.title.toLowerCase().includes(q) || !!c.showTitle?.toLowerCase().includes(q);
@@ -710,7 +730,8 @@ addEventListener("message", function (e) {
       (st.historyHidden ||= new Set()).add(Number(mm[1]));
       return json(route, { ok: true });
     }
-    if (p === "/api/watchlist") return json(route, { items: st.watchlist.map((id) => ({ ...byId.get(id)!, watchlisted: true })) });
+    if (p === "/api/watchlist") return json(route, { items: st.watchlist.map((id) => ({ ...byId.get(id)!, watchlisted: true })),
+      wanted: UPCOMING.filter((x) => st.wanted?.has(`${x.kind}:${x.tmdbId}`)).map((x) => ({ ...x, wanted: true })) });
     if (p === "/api/collections") return json(route, collectionsList());
     if ((mm = p.match(/^\/api\/collections\/(\d+)$/))) {
       if (Number(mm[1]) === 900) return json(route, { collection: COLLECTION.card(), items: COLLECTION.items() });

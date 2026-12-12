@@ -878,3 +878,9 @@ html.tv [data-hscroll]::-webkit-scrollbar, html.tv [data-vscroll]::-webkit-scrol
 .tv-trakt-code { font-size: 1.35rem; margin: 0.6rem 0 1.4rem; }
 .tv-trakt-code p { margin: 0.4rem 0; }
 .tv-trakt-code-box { display: inline-block; font-size: 3.2rem; font-weight: 700; letter-spacing: 0.3em; padding: 0.5rem 1.4rem; margin: 0.6rem 0; border-radius: 16px; background: rgba(255, 255, 255, 0.1); font-variant-numeric: tabular-nums; }
+
+/* Search and Watchlist: titles that aren't in the library yet. */
+.tv-card.upcoming .tv-card-label { color: var(--tv-cyan); letter-spacing: 0; max-width: calc(100% - 1.6rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-card.upcoming.wanted .tv-card-frame img { filter: grayscale(0.5) brightness(0.75); }
+.tv-card.upcoming.wanted .tv-card-cap .s { color: var(--tv-cyan); font-style: normal; }
+.tv-library > .tv-row { margin-top: 2.5rem; }

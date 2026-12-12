@@ -167,12 +167,14 @@ func (s *Server) itemCollection(r *http.Request, itemID int64) *CollectionCard {
 // handleWatchlistAll is the user's whole watchlist, newest first, watched
 // titles included (the Home row shows only unwatched ones).
 func (s *Server) handleWatchlistAll(w http.ResponseWriter, r *http.Request) {
+	// Anything they were waiting for that has arrived is on the list by now.
+	s.claimWanted(r.Context(), currentUser(r))
 	cards, err := s.cards(r, `JOIN watchlist wl2 ON wl2.item_id = i.id AND wl2.user_id = ?1 ORDER BY COALESCE(w.watched, 0), wl2.added_at DESC`)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"items": cards})
+	writeJSON(w, map[string]any{"items": cards, "wanted": s.wantedList(r.Context(), currentUser(r).ID)})
 }
 
 // searchCollections finds collections by name ("bond", "lord of the rings").

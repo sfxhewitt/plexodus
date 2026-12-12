@@ -122,6 +122,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, sc *scanner.Scanner,
 		}
 		s.refreshGenres()
 	}()
+	go s.watchWanted(ctx)
 	// Mood profiles for the library filters and picks, ready before anyone asks.
 	go func() {
 		select {
@@ -217,6 +218,8 @@ func (s *Server) Handler() http.Handler {
 	user("POST /api/hls/{sid}/stop", s.handleHLSStop)
 	user("GET /api/hls/{sid}/{name}", s.handleHLSFile)
 	user("GET /api/search", s.handleSearch)
+	user("GET /api/search/upcoming", s.handleUpcoming)
+	user("POST /api/wanted", s.handleWanted)
 	user("GET /api/collections", s.handleCollections)
 	user("GET /api/collections/{id}", s.handleCollection)
 	user("GET /api/watchlist", s.handleWatchlistAll)
