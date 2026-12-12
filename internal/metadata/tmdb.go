@@ -58,7 +58,8 @@ func (t *TMDB) get(ctx context.Context, path string, q url.Values, out any) erro
 		}
 		resp, err := t.client.Do(req)
 		if err != nil {
-			if attempt < 3 {
+			// A caller that has stopped waiting isn't retried for.
+			if attempt < 3 && ctx.Err() == nil {
 				time.Sleep(time.Duration(attempt+1) * time.Second)
 				continue
 			}

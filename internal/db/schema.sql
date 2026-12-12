@@ -230,6 +230,24 @@ CREATE TABLE IF NOT EXISTS watchlist (
     PRIMARY KEY (user_id, item_id)
 );
 
+-- Titles a user wants that aren't in the library (not released yet, or not
+-- added yet), found through search. When a film or show with the same TMDB
+-- id turns up in a library they can see, the row moves to watchlist.
+CREATE TABLE IF NOT EXISTS wanted (
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL,               -- 'movie' or 'show'
+    tmdb_id      INTEGER NOT NULL,
+    title        TEXT NOT NULL,
+    year         INTEGER NOT NULL DEFAULT 0,
+    release_date TEXT NOT NULL DEFAULT '',    -- YYYY-MM-DD, '' while unannounced
+    poster       TEXT NOT NULL DEFAULT '',
+    overview     TEXT NOT NULL DEFAULT '',
+    added_at     INTEGER NOT NULL,
+    checked_at   INTEGER NOT NULL DEFAULT 0,  -- when TMDB was last asked for its date
+    PRIMARY KEY (user_id, kind, tmdb_id)
+);
+CREATE INDEX IF NOT EXISTS items_tmdb ON items(tmdb_id) WHERE tmdb_id IS NOT NULL;
+
 -- The owner's Plex Watchlist as last read from plex.tv, for copying into
 -- watchlist. item_id is the library title it was matched to: NULL while the
 -- title isn't in the library yet. Once matched it is never copied again, so

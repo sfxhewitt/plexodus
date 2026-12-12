@@ -8,6 +8,8 @@ import { focusEl, focusKey } from "../focus";
 import { usePageFocus, useToast } from "../hooks";
 import { playItem } from "../play";
 import { CollectionTile } from "../collectionTile";
+import { UpcomingRow } from "../Upcoming";
+import { useUpcomingSearch } from "../../upcoming";
 
 type Results = { movies: Card[]; shows: Card[]; episodes: Card[]; collections?: Collection[] };
 const KEYS = "abcdefghijklmnopqrstuvwxyz1234567890".split("");
@@ -33,6 +35,8 @@ export default function SearchPage() {
   const { data: eps, fresh: epsIn, error: epsError } = useLiveApi<Results>(dq && !asking ? `/api/search?q=${encodeURIComponent(dq)}&part=episodes` : null);
   const data = titles && { ...titles, episodes: eps?.episodes ?? [] };
   const { data: answer, error: askError } = useApi<AskResult>(asking ? `/api/ask?q=${encodeURIComponent(asked)}` : null);
+  // Titles that aren't in the library yet come from TMDB, separately and last.
+  const upcoming = useUpcomingSearch(q);
   const ask = (text: string) => {
     const t = text.trim();
     if (!t) return;
@@ -158,13 +162,14 @@ export default function SearchPage() {
             )}
           </>
         )}
-        {empty && <div className="tv-search-hint"><p className="tv-muted">Nothing matches “{dq}”.</p></div>}
+        {empty && <div className="tv-search-hint"><p className="tv-muted">Nothing in your library matches “{dq}”.</p></div>}
         {!asking && titleRows}
         {!asking && results && results.episodes.length > 0 && (
           <TvRow id="sr-eps" title="Episodes">
             {results.episodes.map((c) => <TvCard key={c.id} c={c} shape="land" onSelect={() => nav(`/item/${c.id}`)} onPlay={() => playItem(c.id).catch((e: Error) => toast(e.message))} />)}
           </TvRow>
         )}
+        {dq && <UpcomingRow id="sr-upcoming" title="Not in your library yet" items={upcoming.items} toggle={upcoming.toggle} />}
       </div>
     </div>
   );

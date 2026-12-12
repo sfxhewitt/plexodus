@@ -3,6 +3,8 @@ import { AskResult, Card, looksLikeQuestion } from "../api";
 import { LandscapeCard, PosterCard } from "../components/Cards";
 import { Sparkle } from "../components/Icons";
 import { useApi, useDebounced, useLiveApi } from "../hooks";
+import { UpcomingSection } from "../components/Upcoming";
+import { useUpcomingSearch } from "../upcoming";
 
 type Results = { movies: Card[]; shows: Card[]; episodes: Card[] };
 
@@ -19,6 +21,8 @@ export default function Search() {
   const data = titles && { ...titles, episodes: eps?.episodes ?? [] };
   const titleHits = data && data.movies.length + data.shows.length + data.episodes.length;
   const empty = data && titlesIn && (epsIn || epsError) && !titleHits && !asking;
+  // Titles that aren't in the library yet come from TMDB, separately and last.
+  const upcoming = useUpcomingSearch(asking ? "" : q);
   const ask = () => setParams({ q, ask: "1" }, { replace: true });
 
   return (
@@ -38,7 +42,7 @@ export default function Search() {
           <Sparkle /> <span>Ask in plain English: <b>“{q}”</b></span><span className="muted small">Press Enter</span>
         </button>
       )}
-      {empty && <div className="page-msg">No titles match “{q}”.</div>}
+      {empty && <div className="page-msg">Nothing in your library matches “{q}”.</div>}
       {error && !asking && <div className="page-msg">{error}</div>}
       {!asking && data && data.movies.length > 0 && (
         <section>
@@ -57,6 +61,10 @@ export default function Search() {
           <h2 className="section-title">Episodes</h2>
           <div className="land-grid">{data.episodes.map((c) => <LandscapeCard key={c.id} c={c} to={`/item/${c.id}`} />)}</div>
         </section>
+      )}
+      {!asking && (
+        <UpcomingSection title="Not in your library yet" items={upcoming.items} toggle={upcoming.toggle}
+          hint="Add one to your Watchlist and it will be there, ready to play, when it arrives." />
       )}
     </div>
   );

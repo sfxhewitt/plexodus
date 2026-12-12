@@ -137,9 +137,10 @@ export interface CardProps {
   menu?: CardMenuOptions | false;
   /** Not in the library (an episode guide entry): greyed, not playable. */
   missing?: boolean;
+  className?: string;
 }
 
-export const TvCard = memo(function TvCard({ c, shape, onSelect, onPlay, onFocusCard, title, sub, label, autoFocus, isDefault, menu, missing }: CardProps) {
+export const TvCard = memo(function TvCard({ c, shape, onSelect, onPlay, onFocusCard, title, sub, label, autoFocus, isDefault, menu, missing, className }: CardProps) {
   const openMenu = useCardMenu();
   const press = useLongPress(() => onSelect(c), menu === false || missing ? undefined : (el) => openMenu(c, menu || {}, el));
   const isEp = c.kind === "episode";
@@ -150,7 +151,7 @@ export const TvCard = memo(function TvCard({ c, shape, onSelect, onPlay, onFocus
   const s = sub ?? c.note ?? (isEp && shape === "land" ? cardSub(c) : c.kind === "season" ? cardSub(c) : c.year ? String(c.year) : "");
   return (
     <button
-      className={`tv-card ${shape}${missing ? " missing" : ""}`}
+      className={`tv-card ${shape}${missing ? " missing" : ""}${className ? ` ${className}` : ""}`}
       data-f
       data-fk={`c${c.id}`}
       data-autofocus={autoFocus ? "" : undefined}

@@ -5,12 +5,15 @@ import { useApi } from "../../hooks";
 import { BackdropCtx, Spinner, TvCard } from "../components";
 import { usePageFocus, useRefresh, useToast } from "../hooks";
 import { playCard } from "../play";
+import { UpcomingRow } from "../Upcoming";
+import { Upcoming, useWantedToggle } from "../../upcoming";
 
 /** Everything you've added to your Watchlist, unwatched first. */
 export default function WatchlistPage() {
   const nav = useNavigate();
   const toast = useToast();
-  const { data, error, reload } = useApi<{ items: Card[] }>("/api/watchlist");
+  const { data, error, reload } = useApi<{ items: Card[]; wanted?: Upcoming[] }>("/api/watchlist");
+  const waiting = useWantedToggle(data?.wanted);
   useRefresh(reload);
   usePageFocus(!!data);
   const setBackdrop = useContext(BackdropCtx);
@@ -31,7 +34,7 @@ export default function WatchlistPage() {
           <div className="tv-muted tv-count">{items.length ? `${left} to watch${items.length > left ? ` · ${items.length - left} watched` : ""}` : " "}</div>
         </div>
       </header>
-      {items.length === 0 ? (
+      {items.length === 0 && waiting.list.length > 0 ? null : items.length === 0 ? (
         <div className="tv-center small">
           <p className="tv-muted">Nothing on your Watchlist yet. Hold OK on any film or show, or open it and choose Watchlist.</p>
         </div>
@@ -44,6 +47,7 @@ export default function WatchlistPage() {
           ))}
         </div>
       )}
+      <UpcomingRow id="wl-waiting" title="Waiting to arrive" items={waiting.list} toggle={waiting.toggle} autoFocus={items.length === 0} />
     </div>
   );
 }
