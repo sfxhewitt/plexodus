@@ -148,7 +148,13 @@ test("search: keyboard to results", async ({ page, openTv }, info) => {
   }
   await expect(page.locator(".tv-row")).not.toHaveCount(0);
   await snap(page, info, "01 typed");
-  const f = await walk(page, "right", 12);
+  // Presses a person could make: ones under 90 ms apart count as a held
+  // arrow, which stops at the keyboard's edge (searchhold.spec.ts).
+  const f = [];
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(120);
+    f.push(await press(page, "right"));
+  }
   expect(f.some((x) => /^c\d+$/.test(x.fk)), "Right from the keyboard reaches the results").toBe(true);
   await snap(page, info, "02 results");
 });
