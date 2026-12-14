@@ -17,6 +17,7 @@
         android:theme="@style/Theme.Plexodus"
         android:usesCleartextTraffic="true"
         android:allowBackup="true"
+        android:largeHeap="true"
         android:enableOnBackInvokedCallback="false"
         android:supportsRtl="true">
 
