@@ -1,5 +1,6 @@
 // Profiles ("Who's watching?"): shared by the web and TV interfaces.
 import { api, User } from "./api";
+import { native } from "./native";
 
 export interface Profile {
   id: number;
@@ -70,6 +71,7 @@ export function needsPin(p: Profile, info: ProfilesInfo) {
 export const loadProfiles = () => api.get<ProfilesInfo>("/api/profiles");
 
 const PICKED = "plexodus.profilePicked";
+let restoreSeen = false;
 
 /**
  * The picker shows once per app start (per browser tab on the web) when an
@@ -80,6 +82,22 @@ export function shouldPick(info: ProfilesInfo) {
     if (sessionStorage.getItem(PICKED)) return false;
   } catch {
     /* storage blocked: ask every time */
+  }
+  // The TV app ran out of memory or sat in the background until Android
+  // closed it, and has come back by itself (often to the player, so Back
+  // lands here): carry on as the same profile instead of asking again.
+  if (!restoreSeen) {
+    restoreSeen = true;
+    let restored = false;
+    try {
+      restored = !!native?.restored?.();
+    } catch {
+      /* older app */
+    }
+    if (restored) {
+      markPicked();
+      return false;
+    }
   }
   return info.profiles.length > 1;
 }

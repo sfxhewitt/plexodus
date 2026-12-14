@@ -161,14 +161,23 @@ class ExoEngine(
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))  // http(s), plus file:// and content://
         .setLoadControl(
             DefaultLoadControl.Builder()
-                // Big remuxed films over the internet: keep a good cushion.
+                // Big remuxed films over the internet: keep a good cushion,
+                // but one that fits in the app's memory. Held to seconds
+                // alone, a 4K remux (10 MB a second) outgrew the heap: the
+                // player ran out of memory, the app died, and Android brought
+                // the player back with the pages behind it forgotten.
                 .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setTargetBufferBytes(bufferBytes())
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
         )
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(30_000)
         .build()
+
+    /** A third of what the app may use, between 32 and 128 MB. */
+    private fun bufferBytes(): Int =
+        (Runtime.getRuntime().maxMemory() / 3).coerceIn(32L shl 20, 128L shl 20).toInt()
 
     private val tick = object : Runnable {
         override fun run() {

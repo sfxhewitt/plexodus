@@ -55,6 +55,8 @@ interface Bridge {
   calibrateWithPhone?(): void;
   /** Apps with "update": checks GitHub and shows the app's own update dialogs. */
   checkForUpdates?(): void;
+  /** Newer apps: Android closed the app in the background and has rebuilt the page; the user didn't start it. */
+  restored?(): boolean;
 }
 
 export const native: Bridge | undefined = (window as unknown as { PlexodusNative?: Bridge }).PlexodusNative;

@@ -34,6 +34,13 @@ class MainActivity : Activity() {
     private lateinit var server: String
     private val updater by lazy { Updater(this) }
 
+    /**
+     * Android closed the app behind the user's back (out of memory, or a long
+     * spell in the background) and has now rebuilt this screen: the page goes
+     * back where it was and doesn't ask "Who's watching?" again.
+     */
+    private var restored = false
+
     /** Fire TV, Android TV, Shield: the page shows its 10-foot interface. */
     private val isTv: Boolean by lazy {
         val ui = getSystemService(UI_MODE_SERVICE) as UiModeManager
@@ -123,7 +130,8 @@ class MainActivity : Activity() {
 
         // An invite code opens its sign-up page first.
         val start = intent.getStringExtra(EXTRA_START_PATH)?.let { server.trimEnd('/') + it } ?: server
-        if (savedInstanceState == null) web.loadUrl(start) else web.restoreState(savedInstanceState)
+        restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
+        if (!restored) web.loadUrl(start)
         Updater.cleanup(this)
     }
 
@@ -322,6 +330,10 @@ class MainActivity : Activity() {
                 startActivityForResult(PlayerActivity.calibrationIntent(this@MainActivity, server, cookie, phone = true), REQ_CALIBRATE)
             }
         }
+
+        /** True when this screen was rebuilt after Android closed the app, not opened by the user. */
+        @JavascriptInterface
+        fun restored(): Boolean = this@MainActivity.restored
 
         @JavascriptInterface
         fun isTv(): Boolean = this@MainActivity.isTv

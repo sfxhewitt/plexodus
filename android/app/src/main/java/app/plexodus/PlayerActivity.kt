@@ -2870,7 +2870,8 @@ class PlayerActivity : Activity() {
                 err = try {
                     val r = Http.request(url, "POST", body, headers, timeoutMs = if (last) 20_000 else 10_000)
                     if (r.code in 200..299) "" else "HTTP ${r.code}"
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // Out of memory too: a lost report must not take the film down.
                     e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
                 }
                 if (err.isEmpty()) break
