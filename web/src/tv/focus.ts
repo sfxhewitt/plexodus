@@ -10,6 +10,8 @@
 // - `data-column` marks a column that sits beside another (the search
 //   keyboard and its results). Up and Down stay inside it, so Down from a row
 //   goes to the row below, not to something nearer in the column next door.
+//   Left and Right cross between columns, but only on a fresh press: a held
+//   arrow stops at the column's edge.
 // - `data-scope` marks a modal; only focusables inside the last one count.
 // - `data-hscroll` on a row's track keeps the focused card pinned to its left
 //   (`data-hscroll="reveal"`: only scrolls enough to show it).
@@ -40,11 +42,30 @@ export function focusables(root: ParentNode = scopeRoot()) {
 
 const groupOf = (el: Element | null) => el?.closest<HTMLElement>("[data-group]")?.dataset.group;
 
+/**
+ * Where `el` will be once any scroll animation it sits in has finished.
+ * Presses that arrive mid-animation must measure from there: a card still
+ * sliding into place is briefly somewhere it doesn't belong (in search, under
+ * the keyboard, whose keys then looked nearer than the next card).
+ */
+function settledRect(el: Element): DOMRect {
+  const r = el.getBoundingClientRect();
+  if (!anims.size) return r;
+  let dx = 0;
+  let dy = 0;
+  for (const [sc, a] of anims) {
+    if (sc === el || !sc.contains(el)) continue;
+    if (a.axis === "left") dx -= a.to - sc.scrollLeft;
+    else dy -= a.to - sc.scrollTop;
+  }
+  return dx || dy ? new DOMRect(r.x + dx, r.y + dy, r.width, r.height) : r;
+}
+
 function pick(from: HTMLElement, dir: Dir, cands: HTMLElement[]): HTMLElement | undefined {
-  const a = from.getBoundingClientRect();
+  const a = settledRect(from);
   const acx = (a.left + a.right) / 2;
   const acy = (a.top + a.bottom) / 2;
-  const rects = cands.filter((el) => el !== from && !from.contains(el)).map((el) => ({ el, r: el.getBoundingClientRect() }));
+  const rects = cands.filter((el) => el !== from && !from.contains(el)).map((el) => ({ el, r: settledRect(el) }));
 
   if (dir === "up" || dir === "down") {
     const ahead = rects.filter(({ r }) => {
@@ -73,14 +94,21 @@ function pick(from: HTMLElement, dir: Dir, cands: HTMLElement[]): HTMLElement | 
     return best.el;
   }
 
-  const sideways = rects.filter(({ r }) => {
+  const sideways = rects.filter(({ el, r }) => {
     const cx = (r.left + r.right) / 2;
-    return dir === "right" ? cx > acx + 2 && r.right > a.right - 1 : cx < acx - 2 && r.left < a.left + 1;
+    if (!(dir === "right" ? cx > acx + 2 && r.right > a.right - 1 : cx < acx - 2 && r.left < a.left + 1)) return false;
+    // Cards scrolled out of another row can't be seen, so they aren't a way
+    // into it: Left from the keyboard's first column stays put instead of
+    // jumping to a row whose earlier cards have scrolled off behind it.
+    const track = el.closest<HTMLElement>("[data-hscroll]");
+    if (!track || track.contains(from)) return true;
+    const tr = settledRect(track);
+    return r.right > tr.left + 1 && r.left < tr.right - 1;
   });
   // Stay on the same line. Only jump to another line when the target's whole
   // group spans this one (the sidebar), never to the next row at a row's end.
   const overlapsY = (r: DOMRect) => Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) > 0;
-  const ahead = sideways.filter(({ el, r }) => overlapsY(r) || overlapsY((el.closest("[data-group]") || el).getBoundingClientRect()));
+  const ahead = sideways.filter(({ el, r }) => overlapsY(r) || overlapsY(settledRect(el.closest("[data-group]") || el)));
   if (!ahead.length) return;
   let best: (typeof ahead)[number] | undefined;
   let bestScore = Infinity;
@@ -164,7 +192,12 @@ export function move(dir: Dir, instant = false) {
   }
   const t = near || pick(inside, dir, col ? cands.filter((el) => inCol(el) || !!el.closest("[data-enter]")) : cands);
   if (!t) return false;
-  return focusEl(enterGroup(inside, t, all), instant);
+  const to = enterGroup(inside, t, all);
+  // A held arrow stops at the edge of its column (the first film in a search
+  // row) instead of running on into the keyboard; a fresh press crosses.
+  const from = inside.closest("[data-column]");
+  if (instant && from && to.closest("[data-column]") !== from && !to.closest("[data-enter]")) return false;
+  return focusEl(to, instant);
 }
 
 function initialTarget(all = focusables()) {
@@ -350,6 +383,11 @@ export function swallowSelectUntilRelease() {
   swallowSelect = true;
 }
 
+// A remote's key repeat is 30-50 ms a step; nobody taps this fast.
+const HELD_MS = 90;
+let lastDir: Dir | undefined;
+let lastDirAt = 0;
+
 export function installKeys() {
   const isSelectKey = (e: KeyboardEvent) => e.key === "Enter" || e.keyCode === 23;
   window.addEventListener("keydown", (e) => {
@@ -382,8 +420,14 @@ export function installKeys() {
       }
       e.preventDefault();
       // Held-down keys repeat fast; skip the scroll animation so it keeps up.
-      // Quick taps just retarget the running animation.
-      move(dir, e.repeat);
+      // Some remotes send a held arrow as a run of separate presses with no
+      // repeat flag, so presses this close together count as held too.
+      // Slower taps just retarget the running animation.
+      const now = performance.now();
+      const held = e.repeat || (dir === lastDir && now - lastDirAt < HELD_MS);
+      lastDir = dir;
+      lastDirAt = now;
+      move(dir, held);
       return;
     }
     if (e.key === "Enter" && (document.activeElement === document.body || !document.activeElement)) {
