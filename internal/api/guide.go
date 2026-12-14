@@ -243,7 +243,7 @@ func (s *Server) handleGuide(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, out)
 		return
 	}
-	buildGuide(&out, g, s.localEpisodes(r.Context(), showID), want, time.Now().Format("2006-01-02"))
+	buildGuide(&out, g, s.localEpisodes(r.Context(), s.showCopies(r, showID)), want, time.Now().Format("2006-01-02"))
 	writeJSON(w, out)
 }
 
@@ -252,12 +252,14 @@ type localSeason struct {
 	episodes map[int]int64 // episode number → item id
 }
 
-// localEpisodes is the show's seasons and episodes in the library.
-func (s *Server) localEpisodes(ctx context.Context, showID int64) map[int]*localSeason {
+// localEpisodes is the show's seasons and episodes in the library, over
+// every copy of the show (the fullest first, see showcopies.go).
+func (s *Server) localEpisodes(ctx context.Context, copies []int64) map[int]*localSeason {
 	out := map[int]*localSeason{}
 	rows, err := s.db.R.QueryContext(ctx, `SELECT se.id, COALESCE(se.season_number, 0), e.id, e.episode_number
 		FROM items se LEFT JOIN items e ON e.parent_id = se.id AND e.kind = 'episode'
-		WHERE se.parent_id = ? AND se.kind = 'season'`, showID)
+		WHERE se.parent_id IN (`+idList(copies)+`) AND se.kind = 'season'
+		ORDER BY `+copyOrder("se.parent_id", copies)+`, se.id, e.id`)
 	if err != nil {
 		return out
 	}
