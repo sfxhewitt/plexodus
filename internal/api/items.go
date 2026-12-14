@@ -1313,13 +1313,16 @@ func (s *Server) handleWatched(w http.ResponseWriter, r *http.Request) {
 	}
 	uid := currentUser(r).ID
 	// Applies to the item itself and every playable descendant.
+	// A show or season that is here more than once is marked in every copy,
+	// as its page counts them all.
 	_, err := s.db.W.ExecContext(r.Context(), `WITH RECURSIVE tree(id) AS (
-			SELECT ? UNION ALL SELECT i.id FROM items i JOIN tree t ON i.parent_id = t.id)
+			SELECT id FROM items WHERE id IN (`+idList(s.copiesOf(r, id))+`)
+			UNION ALL SELECT i.id FROM items i JOIN tree t ON i.parent_id = t.id)
 		INSERT INTO watch_state(user_id, item_id, position, duration, watched, play_count, updated_at)
 		SELECT ?, i.id, 0, 0, ?, ?, ? FROM items i JOIN tree t ON t.id = i.id WHERE i.kind IN ('movie', 'episode')
 		ON CONFLICT(user_id, item_id) DO UPDATE SET watched = excluded.watched, position = 0,
 			play_count = watch_state.play_count + excluded.play_count, updated_at = excluded.updated_at`,
-		id, uid, body.Watched, boolInt(body.Watched), db.Now())
+		uid, body.Watched, boolInt(body.Watched), db.Now())
 	if err == nil && body.Watched {
 		s.pruneWatchlist(r.Context(), uid)
 	}

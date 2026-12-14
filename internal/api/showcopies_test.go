@@ -92,9 +92,42 @@ func TestShowCopiesAreOneShow(t *testing.T) {
 		t.Errorf("search keeps the copy being watched: %s", ids(res.Shows))
 	}
 
+	// Episode 3 half watched in the fullest copy, then finished in another:
+	// finished wins. (Copy 300 gets a third episode of season 1 for this.)
+	if _, err := s.db.W.Exec(`INSERT INTO items(id, library_id, kind, guid, title, sort_title, parent_id, season_number, episode_number, added_at, updated_at) VALUES
+		(303, 1, 'season', 'x303', 'Season 1', 's', 300, 1, NULL, ?1, ?1),
+		(304, 1, 'episode', 'e304', 'Snow Job', 'e', 303, 1, 3, ?1, ?1)`, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.W.Exec(`INSERT INTO watch_state(user_id, item_id, position, duration, watched, updated_at) VALUES
+		(?1, 203, 600, 1500, 0, ?2), (?1, 304, 0, 1500, 1, ?2)`, u.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, u, s.handleItem, "GET", "/", "", map[string]string{"id": "200"}, &d)
+	if d.ViewedLeaves != 3 || d.OnDeck == nil || d.OnDeck.ID != 205 {
+		t.Errorf("after finishing episode 3 in another copy: watched %d, next %+v; want 3 and episode 205", d.ViewedLeaves, d.OnDeck)
+	}
+
+	// Mark unwatched then watched on the show reaches every copy.
+	for _, w := range []string{"false", "true"} {
+		call(t, s, u, s.handleWatched, "POST", "/", `{"watched":`+w+`}`, map[string]string{"id": "100"}, nil)
+		d = Detail{}
+		call(t, s, u, s.handleItem, "GET", "/", "", map[string]string{"id": "200"}, &d)
+		if want := map[string]int{"false": 0, "true": 5}[w]; d.ViewedLeaves != want {
+			t.Errorf("marked watched=%s: %d of %d watched, want %d", w, d.ViewedLeaves, d.LeafCount, want)
+		}
+	}
+	// And on a season, that season of every copy.
+	call(t, s, u, s.handleWatched, "POST", "/", `{"watched":false}`, map[string]string{"id": "101"}, nil)
+	d = Detail{}
+	call(t, s, u, s.handleItem, "GET", "/", "", map[string]string{"id": "200"}, &d)
+	if d.ViewedLeaves != 2 || d.Children[0].ViewedLeaves != 0 {
+		t.Errorf("season 1 unwatched: show has %d watched, season 1 %d; want 2 and 0", d.ViewedLeaves, d.Children[0].ViewedLeaves)
+	}
+
 	// The guide counts every copy's episodes.
 	local := s.localEpisodes(context.Background(), []int64{200, 100, 300})
-	if len(local) != 3 || local[1].id != 201 || len(local[1].episodes) != 3 || local[1].episodes[1] != 102 || local[3].id != 301 {
+	if len(local) != 3 || local[1].id != 201 /* fullest first */ || len(local[1].episodes) != 3 || local[1].episodes[1] != 102 || local[3].id != 301 {
 		t.Errorf("guide's library episodes = %+v", local)
 	}
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"sort"
@@ -49,8 +50,8 @@ func copyRank(copies []int64) map[int64]int {
 }
 
 // copiesEpisodes is the episodes of one season across the copies, one per
-// episode number: the fullest copy's, unless only another copy's has been
-// started or watched. Episodes without a number are all kept.
+// episode number: the fullest copy's, unless another copy's has been watched
+// further (a finished copy over a started one, a started one over none). Episodes without a number are all kept.
 func (s *Server) copiesEpisodes(r *http.Request, copies []int64, season int) []Card {
 	eps, _ := s.cards(r, `WHERE i.kind = 'episode' AND i.parent_id IN (SELECT id FROM items
 		WHERE parent_id IN (`+idList(copies)+`) AND kind = 'season' AND COALESCE(season_number, 0) = ?2)
@@ -65,7 +66,7 @@ func (s *Server) copiesEpisodes(r *http.Request, copies []int64, season int) []C
 			continue
 		}
 		if i, dup := at[*e.EpisodeNumber]; dup {
-			if started := e.Position > 0 || e.Watched; started && out[i].Position == 0 && !out[i].Watched {
+			if seen(e) > seen(out[i]) {
 				out[i] = e
 			}
 			continue
@@ -184,4 +185,38 @@ func copyOrder(col string, copies []int64) string {
 		s += fmt.Sprintf(" WHEN %d THEN %d", id, i)
 	}
 	return s + " ELSE 0 END"
+}
+
+// seen is how far an episode has been watched: 2 finished, 1 started, 0 not.
+func seen(c Card) int {
+	switch {
+	case c.Watched:
+		return 2
+	case c.Position > 0:
+		return 1
+	}
+	return 0
+}
+
+// copiesOf is the items a page of id stands for: every copy of a show, the
+// same season of every copy, or just the item.
+func (s *Server) copiesOf(r *http.Request, id int64) []int64 {
+	var kind string
+	var parent, season sql.NullInt64
+	if s.db.R.QueryRowContext(r.Context(), `SELECT kind, parent_id, season_number FROM items WHERE id = ?`, id).Scan(&kind, &parent, &season) != nil {
+		return []int64{id}
+	}
+	switch kind {
+	case "show":
+		return s.showCopies(r, id)
+	case "season":
+		if copies := s.showCopies(r, parent.Int64); len(copies) > 1 {
+			ids, err := readInt64s(r.Context(), s.db.R, `SELECT id FROM items WHERE kind = 'season' AND parent_id IN (`+idList(copies)+`)
+				AND COALESCE(season_number, 0) = ?`, season.Int64)
+			if err == nil && len(ids) > 0 {
+				return ids
+			}
+		}
+	}
+	return []int64{id}
 }
