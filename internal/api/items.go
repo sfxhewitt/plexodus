@@ -835,6 +835,17 @@ func (s *Server) handleItem(w http.ResponseWriter, r *http.Request) {
 			d.CollectionItems = s.onePerTitle(r, films, id)
 		}
 	case "show":
+		if copies := s.showCopies(r, id); len(copies) > 1 {
+			// The show is here more than once: one page for all of it.
+			d.Children = s.copiesSeasons(r, copies)
+			d.LeafCount, d.ViewedLeaves = 0, 0
+			for _, c := range d.Children {
+				d.LeafCount += c.LeafCount
+				d.ViewedLeaves += c.ViewedLeaves
+			}
+			d.OnDeck = s.copiesNextEpisode(r, copies, d.Children)
+			break
+		}
 		d.Children, _ = s.cards(r, `WHERE i.parent_id = ?2 ORDER BY i.season_number = 0, i.season_number`, id)
 		for i := range d.Children {
 			// Episode counts per season.
@@ -852,21 +863,34 @@ func (s *Server) handleItem(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case "season":
-		d.Children, _ = s.cards(r, `WHERE i.parent_id = ?2 ORDER BY i.episode_number`, id)
+		copies := s.showCopies(r, d.ParentID)
+		many := len(copies) > 1
+		if many {
+			d.Children = s.copiesEpisodes(r, copies, seasonNo(d.Card))
+			d.Siblings = s.copiesSeasons(r, copies)
+		} else {
+			d.Children, _ = s.cards(r, `WHERE i.parent_id = ?2 ORDER BY i.episode_number`, id)
+			d.Siblings, _ = s.cards(r, `WHERE i.parent_id = ?2 ORDER BY i.season_number = 0, i.season_number`, d.ParentID)
+		}
 		if p, _ := s.cards(r, `WHERE i.id = ?2`, d.ParentID); len(p) > 0 {
 			d.Show = &p[0]
 		}
-		d.Siblings, _ = s.cards(r, `WHERE i.parent_id = ?2 ORDER BY i.season_number = 0, i.season_number`, d.ParentID)
 	case "episode":
 		if p, _ := s.cards(r, `WHERE i.id = ?2`, d.ParentID); len(p) > 0 {
 			d.Parent = &p[0]
 		}
+		var copies []int64
 		if d.ShowID != 0 {
 			if p, _ := s.cards(r, `WHERE i.id = ?2`, d.ShowID); len(p) > 0 {
 				d.Show = &p[0]
 			}
+			copies = s.showCopies(r, d.ShowID)
 		}
-		d.Siblings, _ = s.cards(r, `WHERE i.parent_id = ?2 ORDER BY i.episode_number`, d.ParentID)
+		if len(copies) > 1 {
+			d.Siblings = s.copiesEpisodes(r, copies, seasonNo(d.Card))
+		} else {
+			d.Siblings, _ = s.cards(r, `WHERE i.parent_id = ?2 ORDER BY i.episode_number`, d.ParentID)
+		}
 	}
 	writeJSON(w, d)
 }
@@ -1027,7 +1051,7 @@ func (s *Server) searchTitles(r *http.Request, raw, match string, limit int) (mo
 			}
 		}
 	}
-	return oneCardPerFilm(movies), shows
+	return oneCardPerFilm(movies), oneCardPerShow(shows)
 }
 
 // oneCardPerFilm folds copies of one film (the same film in "Movies" and
