@@ -476,10 +476,8 @@ func (s *Server) handleOnlineSubs(w http.ResponseWriter, r *http.Request) {
 		st = onlineStatus{State: "searching"}
 	}
 	s.online.mu.Unlock()
-	if tracks == nil {
-		tracks = []subs.Track{}
-	}
-	writeJSON(w, map[string]any{"tracks": tracks, "ffmpeg": s.subs.Available(), "online": st})
+	tracks, embedded := englishTracks(tracks)
+	writeJSON(w, map[string]any{"tracks": tracks, "embedded": embedded, "ffmpeg": s.subs.Available(), "online": st})
 }
 
 // onlineSRT returns the downloaded subtitles for a file.

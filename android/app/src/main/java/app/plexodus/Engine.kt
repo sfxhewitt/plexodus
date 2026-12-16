@@ -17,7 +17,11 @@ import android.widget.FrameLayout
  */
 interface Engine {
     /** A selectable audio or subtitle track. Subtitles list "off" as id -1 first. */
-    data class Track(val id: Int, val name: String)
+    /**
+     * [lang] is the track's language tag when the engine knows it ("" for an unlabelled track,
+     * null when the engine only has the name). [external] marks a track from a subtitle file.
+     */
+    data class Track(val id: Int, val name: String, val lang: String? = null, val external: Boolean = false)
 
     /**
      * A subtitle file that isn't inside the video: one beside it on the server, or one

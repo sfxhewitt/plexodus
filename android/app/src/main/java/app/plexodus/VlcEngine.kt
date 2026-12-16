@@ -151,7 +151,7 @@ class VlcEngine(context: Context, options: List<String>) : Engine {
         get() {
             val tracks = player.spuTracks ?: return emptyList()
             nameExternalTracks(tracks.map { it.id })
-            return tracks.map { Engine.Track(it.id, extNames[it.id] ?: it.name) }
+            return tracks.map { Engine.Track(it.id, extNames[it.id] ?: it.name, external = it.id in extNames) }
         }
     override var spuTrack: Int
         get() = player.spuTrack
