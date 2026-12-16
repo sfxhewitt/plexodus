@@ -94,16 +94,17 @@ func TestOnlineSubtitles(t *testing.T) {
 		t.Fatalf("own subtitles = %+v", res)
 	}
 
+	// The French track is in the file but not offered: English only.
 	res := get("5")
-	if res.Online.State != "searching" || len(res.Tracks) != 2 {
+	if res.Online.State != "searching" || len(res.Tracks) != 1 {
 		t.Fatalf("first ask = %+v", res)
 	}
 	s.waitOnline(t.Context(), 5, 5*time.Second)
 	res = get("5")
-	if res.Online.State != "found" || len(res.Tracks) != 3 {
+	if res.Online.State != "found" || len(res.Tracks) != 2 {
 		t.Fatalf("after search = %+v", res)
 	}
-	tr := res.Tracks[2]
+	tr := res.Tracks[1]
 	if tr.ID != onlineTrackID || !tr.Online || !tr.External || tr.Language != "eng" || tr.Format != "text" || tr.FileName != "Heat.1995.BluRay-AAA" {
 		t.Errorf("track = %+v", tr)
 	}
@@ -152,7 +153,7 @@ func TestOnlineSubtitles(t *testing.T) {
 	// And once more: nothing left, so it says so and starts over next time.
 	res = subsResp{}
 	call(t, s, u, s.handleOnlineSubs, "POST", "/api/subs/5/online", "", map[string]string{"fileId": "5"}, &res)
-	if res.Online.State != "none" || res.Online.Note == "" || len(res.Tracks) != 2 {
+	if res.Online.State != "none" || res.Online.Note == "" || len(res.Tracks) != 1 {
 		t.Fatalf("exhausted = %+v", res)
 	}
 	res = subsResp{}
@@ -164,7 +165,7 @@ func TestOnlineSubtitles(t *testing.T) {
 	// Switched off: no search for a new file.
 	s.db.SetSetting(t.Context(), onlineSubsKey, "off")
 	s.db.W.Exec(`DELETE FROM online_subs`)
-	if res := get("5"); res.Online.State != "off" || len(res.Tracks) != 2 {
+	if res := get("5"); res.Online.State != "off" || len(res.Tracks) != 1 {
 		t.Fatalf("off = %+v", res)
 	}
 }

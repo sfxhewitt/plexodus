@@ -560,6 +560,60 @@ class PlayerActivity : Activity() {
     private var onlineSubs = ""
     private var onlineSubsBusy = false
 
+    // ---- English subtitles only ----
+
+    /**
+     * The server's word on each subtitle track inside the video, in file order: offered or
+     * not. Only English and English forced tracks are (see englishTracks in the server).
+     */
+    private var embeddedShown: List<Boolean>? = null
+
+    /** "en", "other" or "" (not labelled), from the language tag or, with libVLC, the "[Language]" in the name. */
+    private fun subLang(t: Engine.Track): String {
+        val named = Regex("\\b(english|eng)\\b", RegexOption.IGNORE_CASE).containsMatchIn(t.name)
+        val tag = t.lang
+        if (tag == null) {
+            val l = Regex("\\[([^\\]]+)]\\s*$").find(t.name)?.groupValues?.get(1)?.trim()?.lowercase()
+            return when {
+                l == null -> if (named) "en" else ""
+                l == "english" || l == "en" || l == "eng" || l.startsWith("english") -> "en"
+                else -> "other"
+            }
+        }
+        return when (tag.lowercase().substringBefore('-').substringBefore('_')) {
+            "en", "eng", "english" -> "en"
+            "", "und", "unk", "zxx", "mis", "mul" -> if (named) "en" else ""
+            else -> "other"
+        }
+    }
+
+    /**
+     * The subtitle tracks on offer: Off, English and English forced, and subtitle files (the
+     * server sends only English ones). Other languages in the video are left out.
+     */
+    private fun shownSubs(): List<Engine.Track> {
+        val all = player.spuTracks
+        val own = all.filter { it.id >= 0 && !it.external }
+        val flags = embeddedShown
+        val keep = if (flags != null && flags.size == own.size) {
+            own.filterIndexed { i, _ -> flags[i] }
+        } else {
+            val langs = own.map { subLang(it) }
+            val english = "en" in langs
+            own.filterIndexed { i, _ -> langs[i] == "en" || (langs[i] == "" && !english) }
+        }.map { it.id }.toSet()
+        return all.filter { it.id < 0 || it.external || it.id in keep }
+    }
+
+    /** A track the player picked by itself in a language that isn't offered is switched off. */
+    private fun dropHiddenSub() {
+        val cur = player.spuTrack
+        if (cur >= 0 && started && shownSubs().none { it.id == cur }) {
+            note("subtitles off: the player picked a track that isn't English")
+            player.spuTrack = -1
+        }
+    }
+
     /**
      * Subtitles that aren't inside the video: files beside it on the server, and ones the
      * server downloaded because the video had none in English. The server starts looking as
@@ -569,6 +623,7 @@ class PlayerActivity : Activity() {
     private fun fetchExternalSubs(retry: Boolean) {
         val id = fileId
         if (id <= 0 || calibrating || server.isEmpty()) return
+        if (extSubsFor != id) embeddedShown = null
         extSubsFor = id
         if (retry) onlineSubsBusy = true
         val headers = mapOf("Cookie" to cookie)
@@ -588,6 +643,15 @@ class PlayerActivity : Activity() {
                     val o = JSONObject(r.body)
                     state = o.optJSONObject("online")?.optString("state") ?: ""
                     val tracks = o.optJSONArray("tracks")
+                    o.optJSONArray("embedded")?.let { e ->
+                        val shown = List(e.length()) { e.optBoolean(it, true) }
+                        ui.post {
+                            if (!finished && fileId == id && embeddedShown != shown) {
+                                embeddedShown = shown
+                                updateTrackButtons()
+                            }
+                        }
+                    }
                     val dir = java.io.File(cacheDir, "subs").apply { mkdirs() }
                     if (tries == 0) dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
                     for (i in 0 until (tracks?.length() ?: 0)) {
@@ -1048,7 +1112,8 @@ class PlayerActivity : Activity() {
 
     private fun updateTrackButtons() {
         audioButton.visibility = if (player.audioTracks.size > 1) View.VISIBLE else View.GONE
-        subsButton.visibility = if (player.spuTracks.isNotEmpty() || onlineSubs == "none" || onlineSubs == "searching") View.VISIBLE else View.GONE
+        dropHiddenSub()
+        subsButton.visibility = if (shownSubs().size > 1 || onlineSubs == "none" || onlineSubs == "searching") View.VISIBLE else View.GONE
         // Down from the progress line lands on the first chip, not wherever the thumb is.
         seek.nextFocusDownId = listOf(subsButton, audioButton, syncButton).firstOrNull { it.visibility == View.VISIBLE }?.id ?: View.NO_ID
     }
@@ -1104,7 +1169,7 @@ class PlayerActivity : Activity() {
     private fun showTracksPage(dialog: Dialog, frame: android.widget.FrameLayout, focusSubs: Boolean) {
         frame.removeAllViews()
         val audioTracks = player.audioTracks
-        val spuTracks = player.spuTracks
+        val spuTracks = shownSubs()
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundResource(R.drawable.bg_glass_panel)
@@ -1589,7 +1654,7 @@ class PlayerActivity : Activity() {
         val show = showKey() ?: return
         for (audio in listOf(true, false)) {
             val want = Prefs.showTrack(this, show, audio) ?: continue
-            val tracks = if (audio) player.audioTracks else player.spuTracks
+            val tracks = if (audio) player.audioTracks else shownSubs()
             val t = tracks.firstOrNull { it.name == want } ?: continue
             if (audio) player.audioTrack = t.id else player.spuTrack = t.id
         }

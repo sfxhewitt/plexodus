@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -71,10 +72,57 @@ func (s *Server) handleSubtitleTracks(w http.ResponseWriter, r *http.Request) {
 	tracks, _ := embeddedTracks(ss)
 	tracks = append(tracks, subs.Sidecars(path)...)
 	tracks, online := s.withOnline(r.Context(), fileID, tracks)
-	if tracks == nil {
-		tracks = []subs.Track{}
+	tracks, embedded := englishTracks(tracks)
+	writeJSON(w, map[string]any{"tracks": tracks, "embedded": embedded, "ffmpeg": s.subs.Available(), "online": online})
+}
+
+var englishTitle = regexp.MustCompile(`(?i)\b(english|eng)\b`)
+
+// subLang sorts a track into "en", "other" or "" (not labelled). A track
+// with no language tag but "English" in its name counts as English.
+func subLang(t subs.Track) string {
+	l := strings.ToLower(strings.TrimSpace(t.Language))
+	if i := strings.IndexAny(l, "-_"); i > 0 {
+		l = l[:i]
 	}
-	writeJSON(w, map[string]any{"tracks": tracks, "ffmpeg": s.subs.Available(), "online": online})
+	switch l {
+	case "en", "eng", "english":
+		return "en"
+	case "", "und", "unk", "zxx", "mis", "mul":
+		if englishTitle.MatchString(t.Title) {
+			return "en"
+		}
+		return ""
+	}
+	return "other"
+}
+
+// englishTracks is the list the players offer: English and English forced
+// tracks only, whatever else the file carries. Subtitles Plexodus downloaded
+// and unlabelled files beside the video stay (they are English in practice);
+// an unlabelled track inside the video shows only when nothing is labelled
+// English, so an old file's one unnamed track isn't lost. embedded says, for
+// each subtitle track inside the video in file order, whether it is offered:
+// the TV app lists those tracks itself and hides the rest by this.
+func englishTracks(tracks []subs.Track) (shown []subs.Track, embedded []bool) {
+	hasEnglish := false
+	for _, t := range tracks {
+		if !t.Online && subLang(t) == "en" {
+			hasEnglish = true
+		}
+	}
+	shown, embedded = []subs.Track{}, []bool{}
+	for _, t := range tracks {
+		l := subLang(t)
+		keep := t.Online || l == "en" || (l == "" && (!hasEnglish || t.External))
+		if !t.External && !t.Online {
+			embedded = append(embedded, keep)
+		}
+		if keep {
+			shown = append(shown, t)
+		}
+	}
+	return shown, embedded
 }
 
 func (s *Server) handleSubtitleTrack(w http.ResponseWriter, r *http.Request) {

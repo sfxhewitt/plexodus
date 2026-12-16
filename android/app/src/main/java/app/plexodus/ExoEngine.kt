@@ -382,7 +382,9 @@ class ExoEngine(
             for (i in 0 until g.length) {
                 if (!g.isTrackSupported(i)) continue
                 n++
-                out += Engine.Track((gi shl 8) or i, describe(g.getTrackFormat(i), n, type))
+                val f = g.getTrackFormat(i)
+                val external = type == C.TRACK_TYPE_TEXT && extSubs.any { it.name == f.label }
+                out += Engine.Track((gi shl 8) or i, describe(f, n, type), f.language ?: "", external)
             }
         }
         return out
