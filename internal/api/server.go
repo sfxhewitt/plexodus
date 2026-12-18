@@ -123,6 +123,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, sc *scanner.Scanner,
 		s.refreshGenres()
 	}()
 	go s.watchWanted(ctx)
+	go s.thumbsAhead(ctx)
 	// Mood profiles for the library filters and picks, ready before anyone asks.
 	go func() {
 		select {

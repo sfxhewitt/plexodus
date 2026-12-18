@@ -2,9 +2,11 @@
 // scrubbing: one small frame every few seconds, packed 10x10 into JPEG
 // sprite sheets.
 //
-// A file is only done after it has been played, a few minutes in, so rclone
-// already holds it in its cache and the drives aren't read twice. Only
-// keyframes are decoded, one file at a time, at low priority.
+// A file is done after it has been played, a few minutes in, so rclone
+// already holds it in its cache and the drives aren't read twice. The next
+// few episodes of what's in Up Next are done ahead of time (Ahead), behind
+// anything being played. Only keyframes are decoded, one file at a time, at
+// low priority.
 package thumbs
 
 import (
@@ -45,6 +47,7 @@ type job struct {
 	path     string
 	duration float64
 	at       time.Time
+	ahead    bool
 }
 
 type Manager struct {
@@ -54,12 +57,15 @@ type Manager struct {
 
 	mu      sync.Mutex
 	queued  map[int64]bool
+	failed  map[int64]bool // ahead jobs that went wrong: not read again until played
 	jobs    chan job
+	ahead   chan job
 	started sync.Once
 }
 
 func New(ffmpeg, dir string) *Manager {
-	return &Manager{ffmpeg: ffmpeg, dir: dir, delay: 3 * time.Minute, queued: map[int64]bool{}, jobs: make(chan job, 256)}
+	return &Manager{ffmpeg: ffmpeg, dir: dir, delay: 3 * time.Minute, queued: map[int64]bool{}, failed: map[int64]bool{},
+		jobs: make(chan job, 256), ahead: make(chan job, 256)}
 }
 
 func (m *Manager) fileDir(id int64) string { return filepath.Join(m.dir, strconv.FormatInt(id, 10)) }
@@ -99,7 +105,7 @@ func (m *Manager) Queue(ctx context.Context, id int64, path string, duration flo
 	m.mu.Unlock()
 	m.started.Do(func() { go m.run(ctx) })
 	select {
-	case m.jobs <- job{id, path, duration, time.Now().Add(m.delay)}:
+	case m.jobs <- job{id: id, path: path, duration: duration, at: time.Now().Add(m.delay)}:
 	default: // a backlog; it'll be asked for again next play
 		m.mu.Lock()
 		delete(m.queued, id)
@@ -107,12 +113,49 @@ func (m *Manager) Queue(ctx context.Context, id int64, path string, duration flo
 	}
 }
 
+// Ahead asks for a file's sheets before anyone has played it. These wait
+// behind the files being played, and a file that fails isn't tried again
+// until it is played. It reports whether the file was queued.
+func (m *Manager) Ahead(ctx context.Context, id int64, path string, duration float64) bool {
+	if duration < 60 || m.ffmpeg == "" {
+		return false
+	}
+	if _, ok := m.Meta(id); ok {
+		return false
+	}
+	m.mu.Lock()
+	if m.queued[id] || m.failed[id] {
+		m.mu.Unlock()
+		return false
+	}
+	m.queued[id] = true
+	m.mu.Unlock()
+	m.started.Do(func() { go m.run(ctx) })
+	select {
+	case m.ahead <- job{id: id, path: path, duration: duration, ahead: true}:
+		return true
+	default: // a backlog; it'll be asked for again
+		m.mu.Lock()
+		delete(m.queued, id)
+		m.mu.Unlock()
+		return false
+	}
+}
+
 func (m *Manager) run(ctx context.Context) {
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case j := <-m.jobs:
+		var j job
+		select { // played files first
+		case j = <-m.jobs:
+		default:
+			select {
+			case <-ctx.Done():
+				return
+			case j = <-m.jobs:
+			case j = <-m.ahead:
+			}
+		}
+		{
 			if d := time.Until(j.at); d > 0 {
 				select {
 				case <-ctx.Done():
@@ -121,13 +164,21 @@ func (m *Manager) run(ctx context.Context) {
 				}
 			}
 			start := time.Now()
-			if err := m.make(ctx, j); err != nil {
-				log.Printf("thumbs: file %d: %v", j.id, err)
+			err := m.make(ctx, j)
+			what := "file"
+			if j.ahead {
+				what = "ahead, file"
+			}
+			if err != nil {
+				log.Printf("thumbs: %s %d: %v", what, j.id, err)
 			} else {
-				log.Printf("thumbs: file %d done in %s", j.id, time.Since(start).Round(time.Second))
+				log.Printf("thumbs: %s %d done in %s", what, j.id, time.Since(start).Round(time.Second))
 			}
 			m.mu.Lock()
 			delete(m.queued, j.id)
+			if j.ahead && err != nil && ctx.Err() == nil {
+				m.failed[j.id] = true
+			}
 			m.mu.Unlock()
 		}
 	}
