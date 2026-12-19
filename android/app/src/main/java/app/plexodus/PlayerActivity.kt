@@ -194,6 +194,9 @@ class PlayerActivity : Activity() {
     private var pendingStartMs = 0L
     private var finished = false
     private var lastReport = 0L
+    /** The media session: what's playing, for the TV (and the dashboard reading it). Not for calibration. */
+    private var nowPlaying: NowPlaying? = null
+    private var sessionAt = 0L
     private var controlsVisible = true
     private var scaleIndex = 0
 
@@ -335,6 +338,23 @@ class PlayerActivity : Activity() {
         findViewById<TextView>(R.id.subtitle).text = intent.getStringExtra(EXTRA_SUBTITLE)
         overviewText = findViewById(R.id.overview)
         overviewText.text = intent.getStringExtra(EXTRA_OVERVIEW) ?: ""
+        if (!calibrating) {
+            nowPlaying = NowPlaying(this, object : NowPlaying.Controls {
+                // Never into a refresh-rate change (modeHold): libVLC playing through one crashes the app.
+                override fun play() { if (::player.isInitialized && !modeHold) player.play() }
+                override fun pause() { if (::player.isInitialized && !modeHold) player.pause() }
+                override fun seekTo(ms: Long) {
+                    if (!::player.isInitialized || modeHold) return
+                    val target = ms.coerceIn(0, if (lengthMs > 0) lengthMs else Long.MAX_VALUE)
+                    player.setTime(target)
+                    timeMs = target
+                    updateTime()
+                    report(force = true)
+                    tellSession()
+                }
+            })
+            showSession()
+        }
 
         findViewById<View>(R.id.back).setOnClickListener { finishPlayback(false) }
         playPause.setOnClickListener { togglePlay() }
@@ -755,6 +775,7 @@ class PlayerActivity : Activity() {
                 if (!playing && !calibrating) note("playing")
                 playing = true
                 started = true
+                tellSession()
                 overviewText.visibility = View.GONE
                 spinner.visibility = View.GONE
                 restoreTracks?.let { (a, sp) ->
@@ -774,6 +795,7 @@ class PlayerActivity : Activity() {
             Ev.PAUSED -> {
                 if (playing && !calibrating) note("paused")
                 playing = false
+                tellSession()
                 if (modeHold) return // our own pause for a refresh-rate change
                 // Apple TV style: pausing brings up what you're watching.
                 if (!calibrating && overviewText.text.isNotEmpty()) overviewText.visibility = View.VISIBLE
@@ -792,7 +814,9 @@ class PlayerActivity : Activity() {
                         note("buffered after ${SystemClock.uptimeMillis() - bufferingSince} ms")
                     }
                 }
+                val changed = now != bufferingNow
                 bufferingNow = now
+                if (changed) tellSession()
                 spinner.visibility = if (buffering < 100f || reconnecting) View.VISIBLE else View.GONE
                 ui.removeCallbacksAndMessages(stallCheck)
                 if (buffering < 100f && started && !calibrating && !finished) {
@@ -819,10 +843,12 @@ class PlayerActivity : Activity() {
                 updateSkip()
                 updateUpNext()
                 report()
+                tellSession(force = false)
             }
             Ev.LENGTH -> {
                 if (value > 0) lengthMs = value
                 updateTime()
+                showSession()
             }
             Ev.TRACKS -> updateTrackButtons()
             // Not for the calibration clip: switching the TV to 50 Hz for it blanked
@@ -1037,6 +1063,7 @@ class PlayerActivity : Activity() {
             player.setTime(target)
             timeMs = target
             report(force = true)
+            tellSession()
         }
         updateTime()
         scheduleHide()
@@ -1049,6 +1076,25 @@ class PlayerActivity : Activity() {
         updateTime()
         setControls(true)
         showScrubPreview(target)
+        tellSession()
+    }
+
+    /** The title and episode on screen, and the length, to the media session. */
+    private fun showSession() {
+        nowPlaying?.show(
+            findViewById<TextView>(R.id.title).text?.toString().orEmpty(),
+            findViewById<TextView>(R.id.subtitle).text?.toString().orEmpty(),
+            lengthMs,
+        )
+    }
+
+    /** Playing or not, and where, to the media session; [force] false is a time tick, sent every 10 s. */
+    private fun tellSession(force: Boolean = true) {
+        val np = nowPlaying ?: return
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - sessionAt < SESSION_TICK_MS) return
+        sessionAt = now
+        np.state(playing, started && bufferingNow, timeMs)
     }
 
     private fun setControls(visible: Boolean) {
@@ -2193,6 +2239,7 @@ class PlayerActivity : Activity() {
                 timeMs = if (startMs > 5_000) startMs else 0L
                 findViewById<TextView>(R.id.title).text = n.showTitle.ifEmpty { n.title }
                 findViewById<TextView>(R.id.subtitle).text = "${getString(R.string.episode_label, n.season, n.episode)} · ${n.title}"
+                showSession()
                 overviewText.text = d.optString("overview")
                 overviewText.visibility = View.GONE
                 skipButton.visibility = View.GONE
@@ -3050,6 +3097,7 @@ class PlayerActivity : Activity() {
             player.release { Handler(Looper.getMainLooper()).postDelayed(it, RELEASE_DELAY_MS) }
         }
         abandonAudioFocus()
+        nowPlaying?.release()
         // Let the last progress POST go out before the executor dies.
         io.shutdown()
         super.onDestroy()
@@ -3198,6 +3246,8 @@ class PlayerActivity : Activity() {
         /** Key repeats come every ~50 ms; this long without one means the key is up. */
         private const val HOLD_LOST_MS = 400L
         private const val EXTRA_DURATION_MS = "durationMs"
+        /** How often a playing position goes to the media session between other changes. */
+        private const val SESSION_TICK_MS = 10_000L
         private const val EXTRA_MARKERS = "markers"
 
         /** Builds the launch intent from the web UI's play request (web/src/native.ts). */
