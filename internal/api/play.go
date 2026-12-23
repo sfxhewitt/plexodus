@@ -69,9 +69,28 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 	err := s.db.R.QueryRowContext(r.Context(), `SELECT path, item_id, library_id, probed_at IS NOT NULL AND (streams IS NOT NULL OR probe_error IS NOT NULL)
 		FROM media_files WHERE id = ?`, fileID).
 		Scan(&path, &itemID, &libID, &probed)
+	if err != nil {
+		// The file this page knew was replaced on the drive a moment ago.
+		if id, ok := s.movedFile(r.Context(), fileID); ok {
+			fileID = id
+			err = s.db.R.QueryRowContext(r.Context(), `SELECT path, item_id, library_id, probed_at IS NOT NULL AND (streams IS NOT NULL OR probe_error IS NOT NULL)
+				FROM media_files WHERE id = ?`, fileID).
+				Scan(&path, &itemID, &libID, &probed)
+		}
+	}
 	if err != nil || !currentUser(r).CanSee(libID) || !s.itemVisible(r, itemID) {
 		writeErr(w, 404, "file not found")
 		return
+	}
+	// Replaced or renamed on the drive since the last scan: look in its
+	// folder now and play what is there, rather than fail until tonight.
+	if missing, dir := s.fileMissing(r.Context(), libID, path); missing {
+		id, p, msg, ok := s.replacement(r.Context(), fileID, itemID, libID, path, dir)
+		if !ok {
+			writeErr(w, http.StatusGone, msg)
+			return
+		}
+		fileID, path, probed = id, p, false
 	}
 	// probe=0 lets a client that already knows it can't play the container
 	// (Safari with an MKV) skip the codec check, which reads the file head

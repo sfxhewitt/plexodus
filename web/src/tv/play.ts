@@ -59,7 +59,8 @@ export async function playItem(id: number, opts: { fromStart?: boolean; fileId?:
       startSeconds: opts.fromStart ? 0 : p.position || 0,
       durationSeconds: p.file.duration || file.duration || 0,
       markers: m.map((x) => ({ type: x.type, start: x.start, end: x.end })),
-      fileId: file.id,
+      // The server's file: a copy replaced on the drive plays as its replacement.
+      fileId: p.file.id || file.id,
       audioOffsetMs: p.audioOffsetMs || 0,
     });
     // The player activity takes a moment to cover the page.
