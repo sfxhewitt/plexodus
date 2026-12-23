@@ -2148,31 +2148,49 @@ class PlayerActivity : Activity() {
         spinner.visibility = View.VISIBLE
         errorText.visibility = View.GONE
         io.execute {
+            // Why the next episode wouldn't load, for the person and the log.
+            var why = ""
             val loaded = try {
                 val d = getJson("/api/items/${n.id}")
                 val file = d?.optJSONArray("files")?.optJSONObject(0)
-                val p = file?.let { getJson("/api/play/${it.optLong("id")}?probe=0") }
+                if (file == null) why = if (d == null) "the server no longer lists it" else "it has no file"
+                val p = file?.let {
+                    val r = Http.request("$server/api/play/${it.optLong("id")}?probe=0", headers = mapOf("Cookie" to cookie))
+                    if (r.code == 200) JSONObject(r.body) else {
+                        // The server says what is wrong (the file has gone from the drive).
+                        why = try {
+                            JSONObject(r.body).optString("error")
+                        } catch (_: Exception) {
+                            ""
+                        }.ifEmpty { "HTTP ${r.code}" }
+                        null
+                    }
+                }
                 val m = try {
                     Http.request("$server/api/items/${n.id}/markers?recap=1", headers = mapOf("Cookie" to cookie)).body
                 } catch (_: Exception) {
                     "[]"
                 }
                 if (p == null || p.optString("externalUrl").isEmpty()) null else Triple(d, p, m)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                why = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
                 null
             }
             ui.post {
                 if (isFinishing || finished) return@post
                 switching = false
                 if (loaded == null) {
-                    Toast.makeText(this, R.string.player_error, Toast.LENGTH_LONG).show()
+                    note("next episode ${n.id} didn't load: $why")
+                    // A sentence from the server is shown as it is.
+                    val said = why.takeIf { it.contains(' ') && it.endsWith('.') }
+                    Toast.makeText(this, said ?: getString(R.string.player_error), Toast.LENGTH_LONG).show()
                     finishPlayback(ended = false)
                     return@post
                 }
                 val (d, p, m) = loaded
                 val file = d!!.optJSONArray("files")!!.optJSONObject(0)
                 itemId = n.id
-                fileId = file.optLong("id")
+                fileId = p.optJSONObject("file")?.optLong("id")?.takeIf { it > 0 } ?: file.optLong("id")
                 fileDelayMs = p.optInt("audioOffsetMs", 0)
                 syncButton.visibility = if (fileId > 0) View.VISIBLE else View.GONE
                 kind = "episode"

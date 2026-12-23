@@ -65,6 +65,8 @@ type Server struct {
 	nowPlaying *nowPlaying
 	directory  *directory
 	files      fileStats
+	// Files a rescan replaced while someone was pressing play: old file id -> item id.
+	movedFiles sync.Map
 	homes      homeCache
 	thumbs     *thumbs.Manager
 	phone      phoneSessions
