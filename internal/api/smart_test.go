@@ -257,6 +257,52 @@ func TestWrapped(t *testing.T) {
 	}
 }
 
+// Marking a series as watched in Plex logs every episode as a play at that
+// moment. Wrapped leaves those out and keeps what was really watched.
+func TestWrappedLeavesOutMarkedWatched(t *testing.T) {
+	s, u := testServer(t)
+	defer func(f func() time.Time) { wrappedNow = f }(wrappedNow)
+	wrappedNow = func() time.Time { return time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC) }
+	smartLibrary(t, s)
+	at := func(m time.Month, d, h, min, sec int) int64 {
+		return time.Date(2025, m, d, h, min, sec, 0, time.UTC).Unix()
+	}
+	for _, p := range []struct{ item, at int64 }{
+		// Two seasons ticked off, seconds apart: none of it was watched.
+		{321, at(4, 1, 10, 0, 0)}, {322, at(4, 1, 10, 0, 0)}, {323, at(4, 1, 10, 0, 1)}, {324, at(4, 1, 10, 0, 1)},
+		{331, at(4, 1, 10, 0, 20)}, {332, at(4, 1, 10, 0, 20)},
+		// A film watched, then another marked as watched two minutes later.
+		{400, at(5, 1, 21, 0, 0)}, {401, at(5, 1, 21, 2, 0)},
+		// Back to back for real: 50-minute episodes an hour apart, and
+		// one right after the last with the credits skipped.
+		{321, at(6, 1, 20, 0, 0)}, {322, at(6, 1, 21, 0, 0)}, {323, at(6, 1, 21, 40, 0)},
+	} {
+		if _, err := s.db.W.Exec(`INSERT INTO watch_history(user_id, item_id, watched_at, seconds, source) VALUES (?, ?, ?, 0, 'plex')`, u.ID, p.item, p.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Two started earlier and finished minutes apart in Plexodus's own
+	// player: both were played.
+	if _, err := s.db.W.Exec(`INSERT INTO watch_history(user_id, item_id, watched_at, seconds, source) VALUES (?1, 331, ?2, 0, 'plexodus'), (?1, 332, ?3, 0, 'plexodus')`,
+		u.ID, at(7, 1, 20, 0, 0), at(7, 1, 20, 3, 0)); err != nil {
+		t.Fatal(err)
+	}
+	var wr Wrapped
+	call(t, s, u, s.handleWrapped, "GET", "/api/wrapped?year=2025&tz=UTC", "", nil, &wr)
+	if wr.Plays != 6 || wr.Episodes != 5 || wr.Movies != 1 {
+		t.Errorf("counts = %d plays, %d episodes, %d films, want 6, 5, 1", wr.Plays, wr.Episodes, wr.Movies)
+	}
+	if len(wr.TopMovies) != 1 || wr.TopMovies[0].Card.ID != 400 {
+		t.Errorf("top films = %+v, want only the one watched", wr.TopMovies)
+	}
+	if wr.Binge == nil || wr.Binge.Episodes != 3 || wr.Binge.Date != "2025-06-01" {
+		t.Errorf("binge = %+v, want the 3 watched on 1 June", wr.Binge)
+	}
+	if wr.BiggestDay == nil || wr.BiggestDay.Date != "2025-06-01" {
+		t.Errorf("biggest day = %+v, want 1 June", wr.BiggestDay)
+	}
+}
+
 // Suggestion rows (smart rows, hero, Critically Acclaimed, screensaver)
 // leave out titles the viewer has seen (watched now, or ever played per
 // watch_history) or is part way through. Each profile counts on its own.
