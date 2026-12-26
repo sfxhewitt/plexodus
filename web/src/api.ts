@@ -369,23 +369,38 @@ export function friendly(status: number, msg: string) {
  */
 const GET_TIMEOUT_MS = 45_000;
 
+/**
+ * Waits between tries when a GET can't connect at all. The server restarts
+ * itself to install an update and is gone for a few seconds; a page opened
+ * in that gap waits for it instead of saying the server can't be reached.
+ */
+const RETRY_WAITS_MS = [1000, 2000, 3000, 4000, 5000, 5000];
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const ctl = method === "GET" && typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = ctl ? setTimeout(() => ctl.abort(), GET_TIMEOUT_MS) : undefined;
+  const get = method === "GET";
   let res: Response;
-  try {
-    res = await fetch(url, {
-      method,
-      credentials: "same-origin",
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: ctl?.signal,
-    });
-  } catch (e) {
-    if (ctl?.signal.aborted) throw new ApiError(0, "The server is taking too long to answer.");
-    throw new ApiError(0, "Can't reach your Plexodus server. Check it's running and this device is online.");
-  } finally {
-    clearTimeout(timer);
+  for (let attempt = 0; ; attempt++) {
+    const ctl = get && typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), GET_TIMEOUT_MS) : undefined;
+    try {
+      res = await fetch(url, {
+        method,
+        credentials: "same-origin",
+        headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: ctl?.signal,
+      });
+      break;
+    } catch (e) {
+      if (ctl?.signal.aborted) throw new ApiError(0, "The server is taking too long to answer.");
+      if (get && attempt < RETRY_WAITS_MS.length) {
+        await new Promise((r) => setTimeout(r, RETRY_WAITS_MS[attempt]));
+        continue;
+      }
+      throw new ApiError(0, "Can't reach your Plexodus server. Check it's running and this device is online.");
+    } finally {
+      clearTimeout(timer);
+    }
   }
   const data = await res.json().catch(() => ({}));
   // The server gave its previous Home while a fresh one is built (just

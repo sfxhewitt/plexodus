@@ -29,3 +29,14 @@ test("home that fails to load offers Try again, and the library tabs come back b
   // The tab bar retries the library list on its own.
   await expect(page.locator(".tv-tab-btn")).not.toHaveCount(5, { timeout: 15_000 });
 });
+
+test("a page opened while the server restarts waits for it and loads, with no error", async ({ page, openTv }) => {
+  // The first tries can't connect at all, as when the server is restarting to install an update.
+  let refused = 3;
+  await page.route("**/api/wrapped*", (route) => (refused-- > 0 ? route.abort("connectionrefused") : route.fallback()));
+
+  await openTv("/wrapped?extras=1");
+  await expect(page.locator('[data-fk="wr-next"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Can't reach your Plexodus server")).toHaveCount(0);
+  expect(refused).toBeLessThan(1);
+});
