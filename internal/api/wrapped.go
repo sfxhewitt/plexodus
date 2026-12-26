@@ -155,6 +155,20 @@ func (s *Server) handleWrapped(w http.ResponseWriter, r *http.Request) {
 		plays = append(plays, p)
 	}
 	rows.Close()
+	// Leave out what was ticked off rather than watched.
+	lens := make([]float64, len(plays))
+	ats := make([]int64, len(plays))
+	for i, p := range plays {
+		ats[i], lens[i] = p.at, p.secs
+	}
+	marked := markedNotWatched(ats, lens)
+	kept := plays[:0]
+	for i, p := range plays {
+		if !marked[i] {
+			kept = append(kept, p)
+		}
+	}
+	plays = kept
 
 	type tally struct {
 		plays int
@@ -318,6 +332,40 @@ func (s *Server) handleWrapped(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, out)
+}
+
+// How close together two finishes must be to give a bulk "mark as watched"
+// away, whatever the lengths: marking a season or a whole series logs every
+// episode at once, and ticking seasons off one after another takes seconds
+// or a few minutes between them.
+const (
+	markedGap  = 10 * 60
+	markedSame = 5
+)
+
+// markedNotWatched picks out the plays that can't have been watched: Plex
+// (and Trakt) log an item marked as watched just like one played to the
+// end, so marking a long series puts hundreds of "plays" in one day.
+// What gives them away is time. A play is logged as it finishes, so one
+// that really was watched ends most of its own length after the one before
+// it. A play that follows the last within ten minutes and within half its
+// own length was ticked off, and so was every play in a run of those. The
+// play such a run starts with is kept (finish an episode, then mark the
+// rest of the season), unless the next came within seconds of it, which
+// makes it part of the same click.
+// at is in ascending order; secs is each play's length.
+func markedNotWatched(at []int64, secs []float64) []bool {
+	out := make([]bool, len(at))
+	for i := 1; i < len(at); i++ {
+		gap := float64(at[i] - at[i-1])
+		if gap < markedGap && gap < secs[i]/2 {
+			out[i] = true
+			if gap <= markedSame {
+				out[i-1] = true
+			}
+		}
+	}
+	return out
 }
 
 func persona(hour, plays int) (string, string) {
