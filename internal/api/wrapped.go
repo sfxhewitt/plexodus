@@ -122,7 +122,7 @@ func (s *Server) handleWrapped(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := s.db.R.QueryContext(ctx, `SELECT h.item_id, h.watched_at, i.kind,
 			COALESCE(NULLIF(h.seconds, 0), (SELECT MAX(duration) FROM media_files f WHERE f.item_id = h.item_id), i.runtime * 60, 0),
-			COALESCE(sh.id, 0), COALESCE(CASE WHEN i.kind = 'episode' THEN sh.genres ELSE i.genres END, '[]')
+			COALESCE(sh.id, 0), COALESCE(CASE WHEN i.kind = 'episode' THEN sh.genres ELSE i.genres END, '[]'), h.source
 		FROM watch_history h JOIN items i ON i.id = h.item_id`+aclJoin(u, "i")+`
 		LEFT JOIN items se ON i.kind = 'episode' AND se.id = i.parent_id
 		LEFT JOIN items sh ON sh.id = se.parent_id
@@ -136,12 +136,12 @@ func (s *Server) handleWrapped(w http.ResponseWriter, r *http.Request) {
 		item, at, show int64
 		kind           string
 		secs           float64
-		genres         string
+		genres, source string
 	}
 	var plays []play
 	for rows.Next() {
 		var p play
-		if err := rows.Scan(&p.item, &p.at, &p.kind, &p.secs, &p.show, &p.genres); err != nil {
+		if err := rows.Scan(&p.item, &p.at, &p.kind, &p.secs, &p.show, &p.genres, &p.source); err != nil {
 			rows.Close()
 			writeErr(w, 500, err.Error())
 			return
@@ -155,7 +155,9 @@ func (s *Server) handleWrapped(w http.ResponseWriter, r *http.Request) {
 		plays = append(plays, p)
 	}
 	rows.Close()
-	// Leave out what was ticked off rather than watched.
+	// Leave out what was ticked off rather than watched. A play logged by
+	// Plexodus's own player was watched to the end, whatever its timing
+	// (marking as watched here logs no play).
 	lens := make([]float64, len(plays))
 	ats := make([]int64, len(plays))
 	for i, p := range plays {
@@ -164,7 +166,7 @@ func (s *Server) handleWrapped(w http.ResponseWriter, r *http.Request) {
 	marked := markedNotWatched(ats, lens)
 	kept := plays[:0]
 	for i, p := range plays {
-		if !marked[i] {
+		if !marked[i] || p.source == "plexodus" {
 			kept = append(kept, p)
 		}
 	}

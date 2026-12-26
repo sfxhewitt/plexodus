@@ -281,10 +281,16 @@ func TestWrappedLeavesOutMarkedWatched(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Two started earlier and finished minutes apart in Plexodus's own
+	// player: both were played.
+	if _, err := s.db.W.Exec(`INSERT INTO watch_history(user_id, item_id, watched_at, seconds, source) VALUES (?1, 331, ?2, 0, 'plexodus'), (?1, 332, ?3, 0, 'plexodus')`,
+		u.ID, at(7, 1, 20, 0, 0), at(7, 1, 20, 3, 0)); err != nil {
+		t.Fatal(err)
+	}
 	var wr Wrapped
 	call(t, s, u, s.handleWrapped, "GET", "/api/wrapped?year=2025&tz=UTC", "", nil, &wr)
-	if wr.Plays != 4 || wr.Episodes != 3 || wr.Movies != 1 {
-		t.Errorf("counts = %d plays, %d episodes, %d films, want 4, 3, 1", wr.Plays, wr.Episodes, wr.Movies)
+	if wr.Plays != 6 || wr.Episodes != 5 || wr.Movies != 1 {
+		t.Errorf("counts = %d plays, %d episodes, %d films, want 6, 5, 1", wr.Plays, wr.Episodes, wr.Movies)
 	}
 	if len(wr.TopMovies) != 1 || wr.TopMovies[0].Card.ID != 400 {
 		t.Errorf("top films = %+v, want only the one watched", wr.TopMovies)
