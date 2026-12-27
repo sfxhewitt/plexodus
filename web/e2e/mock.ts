@@ -498,6 +498,7 @@ addEventListener("message", function (e) {
       name: p.name, avatar: p.avatar, color: p.color, kids: p.kids, maxAge: p.kids ? 8 : undefined };
   };
 
+  const accessKeys: { id: number; name: string; hint: string; created: number; lastUsed: number }[] = [];
   const trakt: { link: { userCode: string; url: string; expiresAt: number; paste?: boolean } | null; looks: number;
     account: { username: string; linkedAt: number; pull: boolean; plexPlays?: boolean; status: Record<string, unknown> } | null;
     sent: { kind: string; tmdb: number; title: string; year?: number; plays: number; inPlex: number; last: number }[]; blocked: { kind: string; tmdb: number; title: string }[] } = {
@@ -692,6 +693,14 @@ addEventListener("message", function (e) {
       return c ? json(route, { ok: true, already: false, title: c.title, kind: c.kind, name: "Dad" }) : json(route, { error: "nothing to share" }, 404);
     }
     // Trakt: set up on the server, not linked; a code is "entered" two looks after it is asked for.
+    if (p.startsWith("/api/me/keys")) {
+      if (m === "POST") {
+        accessKeys.unshift({ id: accessKeys.length + 1, name: "Claude", hint: "03c5", created: Math.floor(Date.now() / 1000), lastUsed: 0 });
+        return json(route, { key: "pxk_0123456789abcdef0123456789abcdef0123456789ab03c5", info: accessKeys[0] });
+      }
+      if (m === "DELETE") accessKeys.splice(accessKeys.findIndex((k) => String(k.id) === p.split("/").pop()), 1);
+      return json(route, m === "GET" ? { keys: accessKeys } : { ok: true });
+    }
     if (p.startsWith("/api/trakt")) {
       const t = trakt;
       if (p === "/api/trakt/sent" || p === "/api/trakt/sent/remove" || p === "/api/trakt/sent/allow") {

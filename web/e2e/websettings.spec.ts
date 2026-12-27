@@ -69,7 +69,7 @@ async function adminApi(page: import("@playwright/test").Page) {
   return puts;
 }
 
-const SECTIONS = ["libraries", "plex", "trakt", "playback", "metadata", "people", "server"];
+const SECTIONS = ["libraries", "plex", "trakt", "claude", "playback", "metadata", "people", "server"];
 
 test("computer: categories down the left, one shown at a time, and settings save", async ({ page, unhandled }, info) => {
   const puts = await adminApi(page);
@@ -183,14 +183,38 @@ test("phone: a list of categories, each opening with a way back", async ({ page,
   expect(unhandled, "API calls the mock doesn't answer").toEqual([]);
 });
 
-test("someone who isn't the admin gets no category list", async ({ page }) => {
+test("someone who isn't the admin sets only what is their own: Trakt and Claude access", async ({ page }) => {
+  await adminApi(page);
   await page.route("**/api/me", (r) => r.fulfill({ json: {
     id: 2, username: "friend", isAdmin: false, allLibraries: true, libraries: [], accountId: 2, isProfile: false,
     name: "friend", avatar: "", color: "cyan", kids: false,
   } }));
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/settings?tv=0");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-  await expect(page.locator(".settings-nav")).toHaveCount(0);
-  // Their own Trakt link is the one thing they can set.
+  await expect(page.locator(".settings-nav a")).toHaveText([/Trakt/, /Claude access/]);
   await expect(page.getByRole("heading", { name: "Your Trakt account" })).toBeVisible();
+});
+
+test("Claude access: make a key, see it once, switch it off", async ({ page }, info) => {
+  await adminApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/settings/claude?tv=0");
+  await expect(page.locator(".settings-title")).toHaveText("Claude access");
+  await page.getByRole("button", { name: "Make a key for Claude" }).click();
+  const box = page.getByLabel("Access key");
+  await expect(box).toHaveValue(/^pxk_[0-9a-f]{48}$/);
+  await page.getByRole("button", { name: "Copy" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  await expect(page.locator(".invite-row")).toContainText("…03c5");
+  await expect(page.locator(".invite-row")).toContainText("never used");
+  await page.screenshot({ path: info.outputPath("phone-claude-access.png") });
+
+  // The key itself is gone after a reload; only its last four letters stay.
+  await page.reload();
+  await expect(page.locator(".invite-row")).toHaveCount(1);
+  await expect(box).toHaveCount(0);
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Switch off" }).click();
+  await expect(page.locator(".invite-row")).toHaveCount(0);
 });
