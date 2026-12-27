@@ -18,6 +18,19 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at INTEGER NOT NULL
 );
 
+-- Access keys (Settings -> Claude access): search, watch history and the
+-- watchlist for one viewer, with no signed-in device. Only the hash is kept.
+CREATE TABLE IF NOT EXISTS access_keys (
+    id           INTEGER PRIMARY KEY,
+    account_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    viewer_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    hash         TEXT NOT NULL UNIQUE,
+    hint         TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS libraries (
     id           INTEGER PRIMARY KEY,
     name         TEXT NOT NULL,

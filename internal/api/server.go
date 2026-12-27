@@ -175,18 +175,25 @@ func (s *Server) Handler() http.Handler {
 	// Signed in
 	user := func(p string, h http.HandlerFunc) { mux.Handle(p, s.requireUser(h)) }
 	admin := func(p string, h http.HandlerFunc) { mux.Handle(p, s.requireAdmin(h)) }
+	// keyed routes also answer an access key (Settings → Claude access):
+	// looking titles up, what the viewer has watched, and their watchlist.
+	// Everything else needs a real sign-in.
+	keyed := func(p string, h http.HandlerFunc) { mux.Handle(p, s.requireUserOrKey(h)) }
 
-	user("GET /api/me", s.handleMe)
+	keyed("GET /api/me", s.handleMe)
 	user("GET /api/profiles", s.handleProfiles)
 	user("POST /api/profiles", s.handleCreateProfile)
 	user("PUT /api/profiles/{id}", s.handleUpdateProfile)
 	user("DELETE /api/profiles/{id}", s.handleDeleteProfile)
 	user("POST /api/profiles/{id}/switch", s.handleSwitchProfile)
 	user("PUT /api/me/password", s.handleMyPassword)
+	user("GET /api/me/keys", s.handleKeys)
+	user("POST /api/me/keys", s.handleCreateKey)
+	user("DELETE /api/me/keys/{id}", s.handleDeleteKey)
 	user("DELETE /api/me", s.handleDeleteMe)
 	user("GET /api/home", s.handleHome)
 	user("GET /api/wrapped", s.handleWrapped)
-	user("GET /api/libraries", s.handleLibraries)
+	keyed("GET /api/libraries", s.handleLibraries)
 	user("PUT /api/me/libraries/{id}", s.handleLibraryPrefs)
 	user("GET /api/libraries/{id}/items", s.handleLibraryItems)
 	user("GET /api/libraries/{id}/genres", s.handleLibraryGenres)
@@ -199,11 +206,11 @@ func (s *Server) Handler() http.Handler {
 	user("POST /api/picks/reset", s.handlePickReset)
 	user("GET /api/picks/export", s.handlePickExport)
 	user("GET /api/items/{id}/mood", s.handleItemMood)
-	user("GET /api/items/{id}", s.handleItem)
+	keyed("GET /api/items/{id}", s.handleItem)
 	user("POST /api/items/{id}/progress", s.handleProgress)
 	user("POST /api/items/{id}/watched", s.handleWatched)
 	user("POST /api/player/closed", s.handlePlayerClosed)
-	user("POST /api/items/{id}/watchlist", s.handleWatchlist)
+	keyed("POST /api/items/{id}/watchlist", s.handleWatchlist)
 	user("POST /api/items/{id}/continue/hide", s.handleHideContinue)
 	user("POST /api/items/{id}/suggestions/hide", s.handleHideSuggestion)
 	user("GET /api/suggestions/hidden", s.handleHiddenSuggestions)
@@ -220,13 +227,13 @@ func (s *Server) Handler() http.Handler {
 	user("POST /api/hls/{sid}/ping", s.handleHLSPing)
 	user("POST /api/hls/{sid}/stop", s.handleHLSStop)
 	user("GET /api/hls/{sid}/{name}", s.handleHLSFile)
-	user("GET /api/search", s.handleSearch)
-	user("GET /api/search/upcoming", s.handleUpcoming)
-	user("POST /api/wanted", s.handleWanted)
+	keyed("GET /api/search", s.handleSearch)
+	keyed("GET /api/search/upcoming", s.handleUpcoming)
+	keyed("POST /api/wanted", s.handleWanted)
 	user("GET /api/collections", s.handleCollections)
 	user("GET /api/collections/{id}", s.handleCollection)
-	user("GET /api/watchlist", s.handleWatchlistAll)
-	user("GET /api/history", s.handleHistory)
+	keyed("GET /api/watchlist", s.handleWatchlistAll)
+	keyed("GET /api/history", s.handleHistory)
 	user("DELETE /api/history/{id}", s.handleHistoryRemove)
 	user("GET /api/trakt", s.handleTraktGet)
 	user("PUT /api/trakt", s.handleTraktPut)
@@ -391,6 +398,33 @@ func (s *Server) requireUser(h http.HandlerFunc) http.Handler {
 		}
 		h(w, r.WithContext(auth.WithUser(r.Context(), u)))
 	})
+}
+
+// requireUserOrKey is requireUser for the few routes an access key may use.
+func (s *Server) requireUserOrKey(h http.HandlerFunc) http.Handler {
+	signedIn := s.requireUser(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := accessKeyFrom(r)
+		if key == "" {
+			signedIn.ServeHTTP(w, r)
+			return
+		}
+		u, ok := s.auth.LookupKey(r.Context(), key)
+		if !ok {
+			writeErr(w, http.StatusUnauthorized, "this access key is switched off or wrong")
+			return
+		}
+		h(w, r.WithContext(auth.WithUser(r.Context(), u)))
+	})
+}
+
+// accessKeyFrom reads an access key from the Authorization header only: a
+// key never comes from a cookie, so no web page can be made to use one.
+func accessKeyFrom(r *http.Request) string {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer "+auth.KeyPrefix) {
+		return strings.TrimPrefix(h, "Bearer ")
+	}
+	return ""
 }
 
 func (s *Server) requireAdmin(h http.HandlerFunc) http.Handler {

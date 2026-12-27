@@ -45,6 +45,9 @@ type User struct {
 	// younger are shown, and unrated titles are hidden.
 	MaxAge *int `json:"maxAge,omitempty"`
 	Kids   bool `json:"kids"`
+	// Key is set when the request came with an access key instead of a
+	// sign-in: never an admin, and only the routes marked for keys.
+	Key bool `json:"key,omitempty"`
 }
 
 // CanManageProfiles is true for the account itself (not one of its profiles).
@@ -124,7 +127,6 @@ var (
 	ErrWeakPass = errors.New("password must be at least 6 characters")
 )
 
-//
 // A failed read (a client that hung up, a stalled disk) counts as "yes":
 // otherwise the first-run setup page, which creates an admin, would open
 // up on a server that has one.
@@ -220,7 +222,7 @@ func (a *Auth) Forget() {
 }
 
 func (a *Auth) Lookup(ctx context.Context, token string) (User, bool) {
-	if token == "" {
+	if token == "" || IsKey(token) {
 		return User{}, false
 	}
 	a.mu.RLock()

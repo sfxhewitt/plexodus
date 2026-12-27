@@ -2,6 +2,7 @@ import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, NavLink, useParams } from "react-router-dom";
 import { AdminUser, api, fmtSize, Invite, Library, PlexStatus, PlexSyncStatus, ScanProgress, User } from "../api";
 import { ChevronLeft, ChevronRight, Copy, Folder, Grid, Link as LinkIcon, Phone, Play, Plus, Refresh, Search, Server, Trash, Users as UsersIcon, X } from "../components/Icons";
+import ClaudeAccess from "../components/ClaudeAccess";
 import TraktSettings from "../components/Trakt";
 import { useApi, useUser } from "../hooks";
 import { deviceLipSync, native, phoneLipSync } from "../native";
@@ -1161,6 +1162,7 @@ export default function Settings() {
       },
     ] : []),
     ...(user && !user.kids ? [{ key: "trakt", label: "Trakt", hint: "Send what you watch to trakt.tv", icon: <Refresh size={20} />, body: <TraktSettings /> }] : []),
+    ...(user && !user.kids ? [{ key: "claude", label: "Claude access", hint: "Let Claude manage your watchlist", icon: <LinkIcon size={20} />, body: <ClaudeAccess /> }] : []),
     ...(user?.isAdmin ? [
       { key: "playback", label: "Playback", hint: "Up Next and skip buttons", icon: <Play size={20} />, body: <PlaybackSettings /> },
       { key: "metadata", label: "Metadata and search", hint: "TMDB and plain-English search", icon: <Search size={20} />, body: <><TmdbKey /><AskSettings /></> },
