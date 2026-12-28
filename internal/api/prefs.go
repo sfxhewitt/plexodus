@@ -113,7 +113,11 @@ func (s *Server) handleWatchlist(w http.ResponseWriter, r *http.Request) {
 		_, err = s.db.W.ExecContext(r.Context(), `INSERT INTO watchlist(user_id, item_id, added_at) VALUES(?, ?, ?)
 			ON CONFLICT(user_id, item_id) DO NOTHING`, currentUser(r).ID, id, db.Now())
 	} else {
-		_, err = s.db.W.ExecContext(r.Context(), `DELETE FROM watchlist WHERE user_id = ? AND item_id = ?`, currentUser(r).ID, id)
+		reason := "removed"
+		if currentUser(r).Key {
+			reason = "key"
+		}
+		err = s.db.RemoveFromWatchlist(r.Context(), currentUser(r).ID, id, reason)
 	}
 	s.forgetHome(currentUser(r).ID) // cards carry the watchlist flag
 	if err != nil {
