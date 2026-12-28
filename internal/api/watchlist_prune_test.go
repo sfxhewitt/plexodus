@@ -112,3 +112,51 @@ func TestWatchlistLosesWatchedTitles(t *testing.T) {
 		t.Fatalf("Up Next should offer the new episode: %+v", h.Rows)
 	}
 }
+
+// What leaves a watchlist is remembered with its reason, and the watchlist
+// answer lists it, so "why has this film gone?" has an answer.
+func TestWatchlistRemembersWhatLeft(t *testing.T) {
+	s, u := testServer(t)
+	ctx := context.Background()
+	now := db.Now()
+	for _, id := range []int64{10, 20} {
+		if _, err := s.db.W.Exec(`INSERT INTO watchlist(user_id, item_id, added_at) VALUES (?, ?, ?)`, u.ID, id, now-60); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A few seconds of a film: it stays, and nothing is noted.
+	if c := call(t, s, u, s.handleProgress, "POST", "/x", `{"position":8,"duration":1000}`, map[string]string{"id": "10"}, nil); c != 200 {
+		t.Fatalf("progress: %d", c)
+	}
+	if got := s.db.WatchlistRemovals(ctx, u.ID, 10); len(got) != 0 {
+		t.Fatalf("after a few seconds of play: %+v", got)
+	}
+	var on int
+	s.db.R.QueryRow(`SELECT COUNT(*) FROM watchlist WHERE user_id = ?`, u.ID).Scan(&on)
+	if on != 2 {
+		t.Fatalf("watchlist has %d titles after a few seconds of play, want 2", on)
+	}
+	// Finished: leaves as watched. Taken off by hand: leaves as removed.
+	if c := call(t, s, u, s.handleProgress, "POST", "/x", `{"position":950,"duration":1000}`, map[string]string{"id": "10"}, nil); c != 200 {
+		t.Fatalf("progress: %d", c)
+	}
+	if c := call(t, s, u, s.handleWatchlist, "POST", "/x", `{"on":false}`, map[string]string{"id": "20"}, nil); c != 200 {
+		t.Fatalf("remove: %d", c)
+	}
+	// Taking off what isn't on the list notes nothing.
+	call(t, s, u, s.handleWatchlist, "POST", "/x", `{"on":false}`, map[string]string{"id": "20"}, nil)
+	var out struct {
+		Items   []Card                `json:"items"`
+		Removed []db.WatchlistRemoval `json:"removed"`
+	}
+	if c := call(t, s, u, s.handleWatchlistAll, "GET", "/x", "", nil, &out); c != 200 {
+		t.Fatalf("watchlist: %d", c)
+	}
+	why := map[int64]string{}
+	for _, r := range out.Removed {
+		why[r.ID] = r.Reason
+	}
+	if len(out.Items) != 0 || len(out.Removed) != 2 || why[10] != "watched" || why[20] != "removed" {
+		t.Fatalf("items %d, removed %+v", len(out.Items), out.Removed)
+	}
+}

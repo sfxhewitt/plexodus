@@ -243,6 +243,18 @@ CREATE TABLE IF NOT EXISTS watchlist (
     PRIMARY KEY (user_id, item_id)
 );
 
+-- What left a watchlist and why, kept for 90 days: 'watched' (finished, so
+-- it left by itself), 'removed' (taken off on a TV, phone or the web) or
+-- 'key' (taken off with an access key). It answers "why has this film gone?".
+CREATE TABLE IF NOT EXISTS watchlist_removed (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id    INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    added_at   INTEGER NOT NULL,
+    removed_at INTEGER NOT NULL,
+    reason     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS watchlist_removed_user ON watchlist_removed(user_id, removed_at);
+
 -- Titles a user wants that aren't in the library (not released yet, or not
 -- added yet), found through search. When a film or show with the same TMDB
 -- id turns up in a library they can see, the row moves to watchlist.

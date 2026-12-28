@@ -165,7 +165,8 @@ func (s *Server) itemCollection(r *http.Request, itemID int64) *CollectionCard {
 }
 
 // handleWatchlistAll is the user's whole watchlist, newest first, watched
-// titles included (the Home row shows only unwatched ones).
+// titles included (the Home row shows only unwatched ones). "removed" is
+// what left it lately and why, for answering "where has this film gone?".
 func (s *Server) handleWatchlistAll(w http.ResponseWriter, r *http.Request) {
 	// Anything they were waiting for that has arrived is on the list by now.
 	s.claimWanted(r.Context(), currentUser(r))
@@ -174,7 +175,8 @@ func (s *Server) handleWatchlistAll(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"items": cards, "wanted": s.wantedList(r.Context(), currentUser(r).ID)})
+	writeJSON(w, map[string]any{"items": cards, "wanted": s.wantedList(r.Context(), currentUser(r).ID),
+		"removed": s.db.WatchlistRemovals(r.Context(), currentUser(r).ID, 50)})
 }
 
 // searchCollections finds collections by name ("bond", "lord of the rings").
