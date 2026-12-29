@@ -830,6 +830,12 @@ class PlayerActivity : Activity() {
             Ev.VOUT -> if (!calibrating) matchRefreshRate()
             Ev.END -> when {
                 calibrating -> ui.post { if (!finished) load(mediaUrl, 0) }
+                // The file itself is a little shorter than it says, and all of
+                // it has played: opening it again would only meet the same end.
+                player.dataEnded -> {
+                    note("file ended before its stated length")
+                    onEnd()
+                }
                 // The stream stopped well before the end: the server went away
                 // (an update restarts it), not the film ending.
                 started && lengthMs > 0 && timeMs < lengthMs - 60_000 -> {

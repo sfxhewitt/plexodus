@@ -36,12 +36,18 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import java.io.EOFException
+import java.io.IOException
 import java.util.Locale
 
 /**
@@ -86,6 +92,60 @@ class ExoEngine(
     private var view: PlayerView? = null
     private var subs: SubtitleView? = null
     private var resize = 0
+
+    // ---- a file that runs out before its own end ----
+    //
+    // Some files stop a little short of what their header promises: the reader
+    // asks for the next piece and the file is simply over. ExoPlayer calls that
+    // a failed load, tries three more times and then gives up with an error,
+    // even though everything up to that point is already buffered. (With
+    // subtitles on it gives up sooner: right after the last line of dialogue.)
+    // Reopening the stream only meets the same end again, so each try showed a
+    // spinner, played a few more seconds and failed, and the ending was lost.
+    //
+    // Near the end such a load is never fatal here: what is buffered plays
+    // out, and when it has run dry the film has ended.
+    @Volatile private var nearEnd = false
+    @Volatile private var tailEofAt = 0L
+    @Volatile private var seekAt = 0L
+    private var starvedSince = 0L
+    private var tailLogged = false
+    override var dataEnded = false
+        private set
+
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+
+    /** The loader is at the end of the file's data, and still saying so. */
+    private fun atTail(): Boolean {
+        val at = tailEofAt
+        return nearEnd && at > seekAt + TAIL_AFTER_SEEK_MS && now() - at < TAIL_FRESH_MS
+    }
+
+    private fun isEof(e: Throwable?) = generateSequence(e) { it.cause }.take(4).any { it is EOFException }
+
+    private val loadErrors = object : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            // Once the file has run out, a further try can fail another way
+            // (the server refusing a read from past the end): same thing.
+            if (nearEnd && (isEof(info.exception) || atTail())) {
+                tailEofAt = now()
+                // Keep asking, gently: it costs one small request, and if the
+                // rest does turn up the film simply carries on.
+                return (info.errorCount * 1000L).coerceAtMost(5_000L)
+            }
+            return super.getRetryDelayMsFor(info)
+        }
+
+        override fun getMinimumLoadableRetryCount(dataType: Int): Int =
+            if (atTail()) Int.MAX_VALUE else super.getMinimumLoadableRetryCount(dataType)
+    }
+
+    private fun forgetTail() {
+        seekAt = now()
+        starvedSince = 0L
+        tailLogged = false
+        dataEnded = false
+    }
 
     /** Shifts the clock by [delayUs]: see the class comment. */
     private inner class DelayedSink(sink: AudioSink) : ForwardingAudioSink(sink) {
@@ -158,7 +218,10 @@ class ExoEngine(
         .setTransferListener(counting)
 
     private val player: ExoPlayer = ExoPlayer.Builder(context, renderers)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))  // http(s), plus file:// and content://
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))  // http(s), plus file:// and content://
+                .setLoadErrorHandlingPolicy(loadErrors),
+        )
         .setLoadControl(
             DefaultLoadControl.Builder()
                 // Big remuxed films over the internet: keep a good cushion,
@@ -188,8 +251,24 @@ class ExoEngine(
                 lastLength = d
                 listener?.onLength(d)
             }
+            nearEnd = d != C.TIME_UNSET && d > 0 && player.currentPosition >= d - TAIL_MS
+            checkTail()
             main.postDelayed(this, 250)
         }
+    }
+
+    /** The file's data is over and what was buffered has played: that is the end. */
+    private fun checkTail() {
+        if (dataEnded || !atTail() || !player.playWhenReady || player.playbackState != Player.STATE_BUFFERING) {
+            starvedSince = 0L
+            return
+        }
+        val t = now()
+        if (starvedSince == 0L) starvedSince = t
+        if (t - starvedSince < TAIL_STARVED_MS) return
+        dataEnded = true
+        PlayerLog.add("ExoPlayer: the file's data ended at ${player.currentPosition / 1000} s of ${player.duration / 1000} s: ending here")
+        listener?.onEnded()
     }
 
     init {
@@ -238,6 +317,19 @@ class ExoEngine(
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                 videoDecoder = decoderName
+            }
+
+            // Says in the player log where a file ran out, once per opening.
+            override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData, error: IOException, wasCanceled: Boolean) {
+                if (wasCanceled || tailLogged || !isEof(error)) return
+                tailLogged = true
+                val range = loadEventInfo.responseHeaders.entries
+                    .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }?.value?.firstOrNull() ?: "none"
+                PlayerLog.add(
+                    "ExoPlayer: no more data at ${eventTime.currentPlaybackPositionMs / 1000} s of ${player.duration / 1000} s " +
+                        "(buffered to ${player.bufferedPosition / 1000} s, asked from byte ${loadEventInfo.dataSpec.position}, " +
+                        "got ${loadEventInfo.bytesLoaded}, range $range, near the end: $nearEnd)",
+                )
             }
         })
         main.post(tick)
@@ -312,6 +404,7 @@ class ExoEngine(
         extSubs = subs
         val url = loadedUrl ?: return true
         val playing = player.playWhenReady
+        forgetTail()
         player.setMediaItem(mediaItem(url), player.currentPosition)
         player.prepare()
         player.playWhenReady = playing
@@ -339,13 +432,18 @@ class ExoEngine(
         announcedVideo = false
         lastLength = -1L
         loadedUrl = url
+        forgetTail()
+        nearEnd = false
         player.setMediaItem(mediaItem(url), if (startMs > 5_000) startMs else 0L)
         player.prepare()
         player.playWhenReady = true
     }
 
     override fun play() {
-        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.playbackState == Player.STATE_ENDED) {
+            forgetTail()
+            player.seekTo(0)
+        }
         player.play()
     }
 
@@ -361,7 +459,10 @@ class ExoEngine(
 
     override val isPlaying get() = player.isPlaying
     override val time get() = player.currentPosition
-    override fun setTime(ms: Long) = player.seekTo(ms.coerceAtLeast(0))
+    override fun setTime(ms: Long) {
+        forgetTail()
+        player.seekTo(ms.coerceAtLeast(0))
+    }
     override val rate get() = player.playbackParameters.speed
 
     override var audioDelayUs: Long
@@ -507,6 +608,15 @@ class ExoEngine(
     override fun subtitleView(): View? = subs
 
     companion object {
+        /** How close to the end a file running out counts as its ending: a full buffer and a bit. */
+        private const val TAIL_MS = 180_000L
+        /** A report this soon after a seek belongs to the load the seek cancelled. */
+        private const val TAIL_AFTER_SEEK_MS = 500L
+        /** The loader repeats its report at least every five seconds while it holds. */
+        private const val TAIL_FRESH_MS = 30_000L
+        /** Out of buffered film for this long, with no more to come: the end. */
+        private const val TAIL_STARVED_MS = 750L
+
         /**
          * The ordinary codec under a Dolby Vision picture, when any TV can show that
          * layer as it is: profiles 4, 7 and 8 (HEVC), 9 (H.264) and 10 (AV1). Profile 5

@@ -62,6 +62,12 @@ interface Engine {
     /** True when a new audio delay only takes effect after a seek. */
     val delayNeedsResync: Boolean
 
+    /**
+     * The file ran out of data a little before its stated length, and what
+     * there was has been played: [Listener.onEnded] was the real end.
+     */
+    val dataEnded: Boolean get() = false
+
     /** Puts the picture (and subtitles) inside [container]. */
     fun attach(container: FrameLayout)
     fun detach()
